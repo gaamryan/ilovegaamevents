@@ -1,0 +1,29 @@
+
+
+<header id="hdr">
+  <a class="logo" href="#" aria-label="ilovegaam home"><i>i</i><svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 21.5 1.6 11.2A6 6 0 0 1 12 3.7a6 6 0 0 1 10.4 7.5Z"/></svg><span>GAAM</span></a>
+  <a class="pinbtn" href="/my-wall" title="My wall"><i></i><b id="pinCount">0</b></a>
+  <button class="post" id="submitBtn" hidden>+ Post an event</button>
+  <button id="fbtn" aria-expanded="false" aria-controls="filters">Filters</button>
+  <div id="filters">
+    <label class="tape"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m21 21-6-6"/></svg><span class="sr">Search events</span><input id="q" type="search" placeholder="search the wall…" autocomplete="off"></label>
+    <div class="grp" data-k="city"><span class="gl">Where</span><button data-v="all">All</button><button data-v="jax">Jax</button><button data-v="staug">St. Aug</button><button data-v="gnv">Gainesville</button></div>
+    <div class="grp" data-k="cat"><span class="gl">What</span><button data-v="all">All</button><button data-v="gaming">Gaming</button><button data-v="art">Art</button><button data-v="music">Music</button><button data-v="community">Community</button></div>
+    <div class="grp" data-k="when"><span class="gl">When</span><button data-v="all">Any day</button><button data-v="today">Today</button><button data-v="weekend">Weekend</button><button data-v="week">7 days</button></div>
+    <div class="grp" data-k="view"><span class="gl">View</span><button data-v="walk">Walk</button><button data-v="stack">Stack</button><button data-v="list">List</button><button data-v="map">Map</button></div>
+    <div class="grp" data-k="wear"><span class="gl">Paper</span><button data-v="0">Fresh</button><button data-v="1">Worn</button><button data-v="2">Battered</button></div>
+    <button id="night" aria-pressed="false">☾ Night</button>
+    <span class="count" id="count"></span>
+  </div>
+</header>
+
+<main>
+  <div id="street" tabindex="-1"><div id="track"></div></div>
+  <div id="list" aria-live="polite"></div>
+  <div id="map"></div>
+  <div id="page" hidden></div>
+</main>
+<nav id="mini" aria-label="Jump to day"></nav>
+<div id="modal" hidden></div>
+<div id="submit" hidden></div>
+<div id="toast" role="status"></div>
