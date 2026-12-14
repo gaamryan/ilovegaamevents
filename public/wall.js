@@ -657,6 +657,7 @@ function sharePage(slug){
 /* ═════════ map view ═════════ */
 const AREAS={region:{name:'NE Florida',b:[29.5,30.5,-82.55,-81.15]},jax:{name:'Jacksonville',b:[30.13,30.37,-81.76,-81.35]},staug:{name:'St. Augustine',b:[29.85,29.94,-81.36,-81.26]},gnv:{name:'Gainesville',b:[29.61,29.68,-82.39,-82.3]}};
 let mapArea='region';
+const textW=(()=>{const c=document.createElement('canvas').getContext('2d');return(t,f,px)=>{c.font=`${px}px ${f},Impact,sans-serif`;return c.measureText(t).width}})();
 function renderMap(){
   const M=$('#map'),W=M.clientWidth||innerWidth,H=M.clientHeight||innerHeight-80,A=AREAS[mapArea],[la0,la1,lo0,lo1]=A.b;
   const k=Math.cos(30*Math.PI/180),sx=W/((lo1-lo0)*k),sy=H/(la1-la0),s=Math.min(sx,sy)*.9,ox=(W-(lo1-lo0)*k*s)/2,oy=(H-(la1-la0)*s)/2;
@@ -671,8 +672,16 @@ function renderMap(){
   let marks='';
   if(mapArea==='region'){
     const groups={'Jacksonville':['Jacksonville','jax'],'Jax Beach':['Jax Beach','jax'],'St. Augustine':['St. Augustine','staug'],'Gainesville':['Gainesville','gnv']};
-    for(const[city,[lbl,area]]of Object.entries(groups)){const n=evs.filter(e=>e.city===city).length;if(!n)continue;const[x,y]=P(...CITYC[city]),d=Math.round(64+Math.min(50,n*1.4));
-      marks+=`<button class="city-blob" data-area="${area}" style="left:${x}px;top:${y}px;width:${d}px;height:${d}px"><span><b>${n}</b>${esc(lbl)}</span></button>`}
+    const blobs=[];
+    for(const[city,[lbl,area]]of Object.entries(groups)){const n=evs.filter(e=>e.city===city).length;if(!n)continue;const[x,y]=P(...CITYC[city]);
+      /* size the circle from the count, then shrink the label (one word per line) so every word fits inside the inner square with padding */
+      const d=Math.round(84+Math.min(40,n*1.4)),inner=d*.62,words=lbl.toUpperCase().split(/\s+/),wide=Math.max(...words.map(w=>textW(w,'Anton',100)/100));
+      const fs=Math.max(9,Math.min(15,inner/wide,inner*.5/(words.length*1.02))),ns=Math.min(34,d*.36);
+      blobs.push({x,y,d,html:`<button class="city-blob" data-area="${area}" aria-label="${n} events in ${esc(lbl)}" style="--d:${d}px;--fs:${fs.toFixed(1)}px;--ns:${ns.toFixed(1)}px"><span class="cb-in"><b>${n}</b><span class="cb-l">${words.map(esc).join('<br>')}</span></span></button>`})}
+    /* push bubbles apart so neighbours (Jacksonville / Jax Beach) never overlap on narrow screens */
+    for(let it=0;it<60;it++)for(let i=0;i<blobs.length;i++)for(let j=i+1;j<blobs.length;j++){const a=blobs[i],b=blobs[j],dx=b.x-a.x,dy=b.y-a.y,dd=Math.hypot(dx,dy)||1,min=(a.d+b.d)/2+10;if(dd<min){const f=(min-dd)/2/dd;a.x-=dx*f;a.y-=dy*f;b.x+=dx*f;b.y+=dy*f}}
+    for(const b of blobs){const r=b.d/2+8;b.x=Math.max(r,Math.min(W-r,b.x));b.y=Math.max(r+90,Math.min(H-r-30,b.y));
+      marks+=b.html.replace('style="',`style="left:${b.x.toFixed(1)}px;top:${b.y.toFixed(1)}px;`)}
   }else{
     const byV=new Map();for(const e of evs){const v=venueOf(e);if(v.lat<la0||v.lat>la1||v.lng<lo0||v.lng>lo1)continue;if(!byV.has(e.venue))byV.set(e.venue,[]);byV.get(e.venue).push(e)}
     const pts=[...byV].map(([name,l])=>{const v=venueOf(l[0]),[x,y]=P(v.lat,v.lng);return {name,l,x,y}});
@@ -694,4 +703,4 @@ window.addEventListener('resize',()=>{if(state.view==='map')renderMap()});
 
 /* boot */
 syncControls();layout();render();route();
-document.fonts&&document.fonts.ready.then(()=>{if(layout())render(true)});
+document.fonts&&document.fonts.ready.then(()=>{if(layout())render(true);else if(state.view==='map')renderMap()});
