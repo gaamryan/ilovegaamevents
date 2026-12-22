@@ -17,5 +17,9 @@ This branch (`rebuild`) shares no history with `main`, which Lovable still deplo
 - **Review desk** at `/admin`: sign in with a gaam-sites login listed in `ilovegaam.admins`. Approve / reject / skip (keys A, R, S). Approving clears the page cache and, if email is on, tells the submitter. "Add from a link" reads an event page's schema.org data to prefill a new event.
 - **Weekly email** at `/email`: double opt-in sign-up, Thursday 9am ET send via Vercel cron (`/api/cron/digest`), one-click unsubscribe.
 - No service-role key anywhere: public actions are SECURITY DEFINER functions, admin actions run as the admin's own login (row level security), and server-only functions check `ILG_SERVER_SECRET`. Schema in `supabase/2026-12-21-features.sql`.
+- **Paper styles** (admin only, "Paper styles" on the review desk or `/admin?desk=paper`): the whole wall is random (each poster fresh or worn), all fresh, all worn or all battered; any event can be locked to one style. Visitors have no paper control.
+- **Menu**: a native `<dialog>` in `shell.html`, wired in `wall.js`. Search, views, pins, posting, weekly email, sign in / sign out, and admin links for admins.
+- **Pins** follow a signed-in person across devices (`ilovegaam.pins`, own rows only); signed-out pins stay in the browser.
+- Schema for these: `supabase/2026-12-22-paper-and-pins.sql`. Run it before deploying the code.
 
 Env: `SUPABASE_ANON_KEY`, `SITE_URL`, `SITE_ENV`, `ILG_SERVER_SECRET`, `CRON_SECRET`, and for email `RESEND_API_KEY` + `EMAIL_FROM` (email stays off until both are set).

@@ -5,18 +5,44 @@
   <a class="pinbtn" href="/my-wall" title="My wall"><i></i><b id="pinCount">0</b></a>
   <button class="post" id="submitBtn">+ Post an event</button>
   <a id="mailBtn" class="mailbtn" href="/email" aria-label="Weekly email">✉<span> Weekly email</span></a>
-  <button id="fbtn" aria-expanded="false" aria-controls="filters">Filters</button>
+  <button type="button" id="fbtn" aria-expanded="false" aria-controls="filters">Filters</button>
   <div id="filters">
+    <div class="fhead"><b>Filters</b><button type="button" id="fclose">✕ Close</button></div>
     <label class="tape"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m21 21-6-6"/></svg><span class="sr">Search events</span><input id="q" type="search" placeholder="search the wall…" autocomplete="off"></label>
     <div class="grp" data-k="city"><span class="gl">Where</span><button data-v="all">All</button><button data-v="jax">Jax</button><button data-v="staug">St. Aug</button><button data-v="gnv">Gainesville</button></div>
     <div class="grp" data-k="cat"><span class="gl">What</span><button data-v="all">All</button><button data-v="gaming">Gaming</button><button data-v="art">Art</button><button data-v="music">Music</button><button data-v="community">Community</button></div>
     <div class="grp" data-k="when"><span class="gl">When</span><button data-v="all">Any day</button><button data-v="today">Today</button><button data-v="weekend">Weekend</button><button data-v="week">7 days</button></div>
     <div class="grp" data-k="view"><span class="gl">View</span><button data-v="walk">Walk</button><button data-v="stack">Stack</button><button data-v="list">List</button><button data-v="map">Map</button></div>
-    <div class="grp" data-k="wear"><span class="gl">Paper</span><button data-v="0">Fresh</button><button data-v="1">Worn</button><button data-v="2">Battered</button></div>
     <button id="night" aria-pressed="false">☾ Night</button>
     <span class="count" id="count"></span>
   </div>
+  <button type="button" id="menuBtn" class="grunge" aria-haspopup="dialog" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 26 22" aria-hidden="true"><path d="M2 4.6c5-1.7 9 .7 13-.5 3-.8 6-.7 8.600-.2"/><path d="M3 11.300c4-.9 7 .9 11 .1 4-.9 7-.2 9.500-.5"/><path d="M2.400 18c6 .7 8-1.300 13-.5 3 .5 5 .3 7-.3"/></svg><span>Menu</span></button>
 </header>
+
+<dialog id="menu" aria-labelledby="mTitle">
+  <div class="mn-in">
+    <div class="mn-top"><h2 id="mTitle">Where to?</h2><button type="button" id="menuX" class="grunge"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M3 3.500C8 8 13 13 19 18.500"/><path d="M18.500 3C13 8.500 8 13 3.500 19"/></svg><span>Close</span></button></div>
+    <form id="mSearch" role="search">
+      <label for="mq">Search events, venues or cities</label>
+      <div class="mn-find"><input id="mq" type="search" autocomplete="off" enterkeyhint="search"><button type="submit">Search</button></div>
+    </form>
+    <div class="mn-cols">
+      <nav aria-label="Main menu"><ul>
+        <li><a class="strip-l st1" href="/" data-nav="walk"><span class="sl-t">The wall</span><span class="sl-n">every poster, in date order</span></a></li>
+        <li><a class="strip-l st2" href="/map" data-nav="map"><span class="sl-t">Map</span><span class="sl-n">see what is near you</span></a></li>
+        <li><a class="strip-l st3" href="/" data-nav="list"><span class="sl-t">List</span><span class="sl-n">plain and easy to scan</span></a></li>
+        <li><a class="strip-l st4" href="/my-wall" data-nav="pins"><span class="sl-t">My pins <b id="mPins"></b></span><span class="sl-n">the posters you saved</span></a></li>
+        <li><a class="strip-l st5" href="/post" data-nav="post"><span class="sl-t">Post an event</span><span class="sl-n">free, we review it first</span></a></li>
+        <li><a class="strip-l st6" href="/email" data-nav="email"><span class="sl-t">Weekly email</span><span class="sl-n">the week ahead, every Thursday</span></a></li>
+      </ul></nav>
+      <div class="mn-side">
+        <section class="mn-note" aria-labelledby="mAcctH"><h3 id="mAcctH">Your account</h3><div id="mAcct"></div></section>
+        <section aria-labelledby="mCityH"><h3 id="mCityH">Jump to a city</h3><div class="mn-chips"><button type="button" data-city="jax">Jacksonville</button><button type="button" data-city="staug">St. Augustine</button><button type="button" data-city="gnv">Gainesville</button></div></section>
+        <section aria-labelledby="mCatH"><h3 id="mCatH">Jump to a scene</h3><div class="mn-chips"><button type="button" data-cat="gaming">Gaming</button><button type="button" data-cat="art">Art</button><button type="button" data-cat="music">Music</button><button type="button" data-cat="community">Community</button></div></section>
+      </div>
+    </div>
+  </div>
+</dialog>
 
 <main>
   <div id="street" tabindex="-1"><div id="track"></div></div>

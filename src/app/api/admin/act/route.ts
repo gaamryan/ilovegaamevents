@@ -7,11 +7,12 @@ import { fail, HttpError, json, requireAdmin, rest } from "@/lib/sb";
 export async function POST(req: Request) {
   try {
     const token = await requireAdmin(req);
-    const { id, action } = await req.json();
+    const { id, action, paper } = await req.json();
     if (!id || !["approve", "reject"].includes(action)) throw new HttpError(400, "Bad request");
+    const paperStyle = ["fresh", "worn", "battered"].includes(paper) ? paper : null;
     const me = await fetch(`${SUPABASE}/auth/v1/user`, { headers: { apikey: ANON_KEY, Authorization: `Bearer ${token}` } }).then((r) => r.json());
     const patch = action === "approve"
-      ? { status: "approved", approved_at: new Date().toISOString(), approved_by: me?.id ?? null, updated_at: new Date().toISOString() }
+      ? { status: "approved", approved_at: new Date().toISOString(), approved_by: me?.id ?? null, paper_style: paperStyle, updated_at: new Date().toISOString() }
       : { status: "rejected", updated_at: new Date().toISOString() };
     const [ev] = await rest(`events?id=eq.${encodeURIComponent(id)}&select=id,slug,title,start_time,submissions(email,wants_email,notified_at)`, {
       method: "PATCH", body: JSON.stringify(patch), token, headers: { Prefer: "return=representation" },

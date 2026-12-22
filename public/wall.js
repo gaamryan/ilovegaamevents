@@ -62,7 +62,7 @@ const REAL=(()=>{const mk=e=>{const s=new Date(e.start),en=e.end?new Date(e.end)
 function cycleEvents(c){return c===0?REAL.up:c===-1?REAL.past:[]}
 
 /* ═════════ state ═════════ */
-const state={view:'walk',wear:1,city:'all',cat:'all',when:'all',q:'',cycles:1,rows:2,night:false,count:0};
+const state={view:'walk',city:'all',cat:'all',when:'all',q:'',cycles:1,rows:2,night:false,count:0};
 const street=$('#street'),track=$('#track');
 
 function weekendRange(){
@@ -135,6 +135,11 @@ function tornClip(r,sides,W,peel,ar){
   return `polygon(${pts.map(p=>p[0].toFixed(2)+'% '+p[1].toFixed(2)+'%').join(',')})`;
 }
 
+// Paper: an event's own style wins, then the wall setting. 'random' gives each poster fresh or worn, and the same poster always gets the same one.
+const PAPERS={fresh:0,worn:1,battered:2};
+let paperMode=DATA.paper||'random';
+function wearOf(ev){return PAPERS[ev.paper]??PAPERS[paperMode]??((hash(ev.id+'paper')>>>9)%2)}
+
 function posterNode(ev,copy=0,clean=false){
   const r=rng(ev.id+'#'+copy),tpl=ev.tpl,ar=ev.ar||AR[tpl];
   const wrap=el('article','pw'+(clean?' clean':''));wrap.style.setProperty('--ar',ar);
@@ -147,7 +152,7 @@ function posterNode(ev,copy=0,clean=false){
   S.setProperty('--wr',`var(--wr${1+Math.floor(r()*WR_N)})`);S.setProperty('--wx',r()*100+'%');S.setProperty('--wy',r()*100+'%');
   S.setProperty('--st',`var(--st${1+Math.floor(r()*2)})`);S.setProperty('--sx',r()*100+'%');
   const age=r(),sides=[r()<.55,r()<.35,r()<.55,r()<.35],peelRoll=r(),peelS=.07+r()*.08,mi=Math.floor(r()*MASK_N),mpx=r()*100,mpy=r()*100,z=2+Math.floor(r()*6);
-  const W=clean?0:state.wear;
+  const W=clean?0:wearOf(ev);if(!clean)wrap.dataset.wear=W;
   if(!clean){
     wrap.style.setProperty('--tf',`translate(${ox.toFixed(1)}px,${oy.toFixed(1)}px) rotate(${rot.toFixed(2)}deg)`);wrap.style.setProperty('--z',z);
     const peel=W>0&&peelRoll<(W===1?.25:.45)&&tpl!=='community';
@@ -251,7 +256,7 @@ function syncMini(){
 function renderList(){
   const L=$('#list');if(state.view!=='list'){L.innerHTML='';return}
   const all=[];for(let c=0;c<state.cycles;c++)all.push(...cycleEvents(c).filter(match));
-  let html=`<div class="list-inner"><h1>Gaming, art &amp; music events around Jax</h1><p class="lede">Jacksonville, Jax Beach, St. Augustine and Gainesville. Sample data for the mockup.</p>`;
+  let html=`<div class="list-inner"><h1>Gaming, art &amp; music events around Jax</h1><p class="lede">Jacksonville, Jax Beach, St. Augustine and Gainesville.</p>`;
   const groups=new Map();for(const e of all){const k=ymd(e.start);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(e)}
   html+=[...groups].map(([k,l])=>`<section><h2>${l[0].start.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</h2><ol>${l.map(e=>`<li data-id="${e.id}"><div class="thumb"></div><div><a class="lt" href="/events/${e.slug}">${esc(e.title)}</a><p class="meta">${F.time(e.start)} · ${esc(e.venue)}, ${esc(e.area)} · ${esc(e.city)} · ${CAT[e.cat]}</p></div><span class="pr">${esc(e.price)}</span></li>`).join('')}</ol></section>`).join('');
   if(!all.length)html+='<p>Nothing matches those filters yet.</p>';
@@ -285,7 +290,8 @@ window.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-dra
 window.addEventListener('pointerup',()=>{if(!drag)return;drag=null;street.classList.remove('dragging');if(moved&&Math.abs(vel)>.05&&!matchMedia('(prefers-reduced-motion:reduce)').matches){let v=vel*16;const step=()=>{street.scrollLeft-=v;v*=.94;if(Math.abs(v)>.4)raf=requestAnimationFrame(step)};raf=requestAnimationFrame(step)}});
 street.addEventListener('click',e=>{if(moved){e.preventDefault();e.stopPropagation();moved=false}},true);
 window.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){if(!$('#submit').hidden){closeSubmit();return}if($('#mapside')&&$('#mapside').classList.contains('open')){$('#mapside').classList.remove('open');return}closeEvent();return}
+  if($('#menu').open)return; // the dialog handles its own keys
+  if(e.key==='Escape'){if($('#filters').classList.contains('open')){setFilters(false);$('#fbtn').focus();return}if(!$('#submit').hidden){closeSubmit();return}if($('#mapside')&&$('#mapside').classList.contains('open')){$('#mapside').classList.remove('open');return}closeEvent();return}
   if(location.pathname==='/review'&&!/input|textarea|select/i.test(document.activeElement.tagName)){const k=e.key.toLowerCase();if(k==='a')reviewAct('ok');if(k==='r')reviewAct('no');if(k==='s')reviewAct('skip')}
   if(!$('#page').hidden||!$('#submit').hidden||/input|textarea|select/i.test(document.activeElement.tagName)||state.view!=='walk')return;
   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){street.scrollBy({left:(e.key==='ArrowRight'?1:-1)*street.clientWidth*.6,behavior:'smooth'});e.preventDefault()}
@@ -296,11 +302,10 @@ street.addEventListener('scroll',()=>{if(sTick)return;sTick=true;requestAnimatio
   if(pos+b>a-1600&&canLoadMore()){state.cycles++;appendCycle(state.cycles-1);buildMini();updateCount()}})});
 
 /* ═════════ controls ═════════ */
-function syncControls(){for(const g of $$('.grp')){const k=g.dataset.k;for(const b of $$('button',g))b.classList.toggle('on',String(state[k])===b.dataset.v)}}
+function syncControls(){for(const g of $$('.grp')){const k=g.dataset.k;for(const b of $$('button',g)){const on=String(state[k])===b.dataset.v;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)}}}
 for(const b of $$('.grp button,#night,#fbtn'))b.style.setProperty('--r',((hash(b.textContent)%7)-3)*.5+'deg');
 $('#filters').addEventListener('click',e=>{
   const b=e.target.closest('.grp button');if(!b)return;const k=b.closest('.grp').dataset.k;let v=b.dataset.v;
-  if(k==='wear'){state.wear=+v;document.body.dataset.wear=v;syncControls();render(true);return}
   if(k==='view'){state.view=v;document.body.dataset.view=v;if(v==='list'||v==='map')state.cycles=Math.max(state.cycles,2)}
   else state[k]=v;
   if(k!=='view')state.cycles=1;
@@ -308,11 +313,14 @@ $('#filters').addEventListener('click',e=>{
 });
 let qT;$('#q').addEventListener('input',e=>{clearTimeout(qT);qT=setTimeout(()=>{state.q=e.target.value.trim();state.cycles=1;render()},180)});
 $('#night').onclick=()=>{state.night=!state.night;document.body.classList.toggle('night',state.night);$('#night').classList.toggle('on',state.night);$('#night').setAttribute('aria-pressed',state.night)};
-$('#fbtn').onclick=()=>{const f=$('#filters');f.classList.toggle('open');$('#fbtn').setAttribute('aria-expanded',f.classList.contains('open'))};
+function setFilters(open){$('#filters').classList.toggle('open',open);$('#fbtn').setAttribute('aria-expanded',open)}
+$('#fbtn').onclick=()=>setFilters(!$('#filters').classList.contains('open'));
+$('#fclose').onclick=()=>{setFilters(false);$('#fbtn').focus()};
+document.addEventListener('pointerdown',e=>{if($('#filters').classList.contains('open')&&!e.target.closest('#filters,#fbtn'))setFilters(false)});
 window.addEventListener('popstate',route);
 function go(p){if(location.pathname!==p){history.pushState(null,'',p)}route()}
 document.addEventListener('click',e=>{const a=e.target.closest('a[href^="/"]');if(!a||a.target||e.metaKey||e.ctrlKey||e.shiftKey||e.button)return;
-  const p=a.getAttribute('href');if(!/^\/(events|venues|series|organizers|my-wall|map|share)?(\/|$)/.test(p))return;e.preventDefault();go(p)});
+  const p=a.getAttribute('href');if(!/^\/(events|venues|series|organizers|my-wall|map|share|email|post|sign-in)?(\/|$)/.test(p))return;e.preventDefault();go(p)});
 let rT;window.addEventListener('resize',()=>{clearTimeout(rT);rT=setTimeout(()=>{if(layout())render(true)},150)});
 
 
@@ -454,7 +462,7 @@ const saved=new Set((()=>{try{return JSON.parse(localStorage.getItem('gaam-saved
 const going=new Set();
 function persist(){try{localStorage.setItem('gaam-saved',JSON.stringify([...saved]))}catch(_){}$('#pinCount').textContent=saved.size}
 function toggleSave(id,btn){
-  const on=!saved.has(id);on?saved.add(id):saved.delete(id);persist();
+  const on=!saved.has(id);on?saved.add(id):saved.delete(id);persist();pushPin(id,on);
   for(const b of $$(`[data-save="${CSS.escape(id)}"]`)){b.classList.toggle('on',on);if(on&&b.classList.contains('pin')){b.classList.remove('pop');void b.offsetWidth;b.classList.add('pop')}if(b.classList.contains('saveb'))b.textContent=on?'Pinned':'Pin it'}
   toast(on?'Pinned to your wall':'Unpinned');
 }
@@ -482,6 +490,7 @@ function route(){
   if(false)return hqPage();
   if(h==='#/my-wall')return myWallPage();
   if(h==='#/admin')return adminPage();
+  if(h==='#/sign-in')return signInPage();
   if(h==='#/email')return emailPage();
   if(h==='#/post'){history.replaceState(null,'','/');closeLayer(PAGE);openSubmit();return}
   closeLayer(PAGE,()=>{if(lastPoster&&document.contains(lastPoster)){lastPoster.classList.remove('flash');void lastPoster.offsetWidth;lastPoster.classList.add('flash');lastPoster=null}});
@@ -585,8 +594,8 @@ function hqPage(){
 function myWallPage(){
   const evs=[...saved].map(id=>byId.get(id)||findEv(id)).filter(Boolean).sort((a,b)=>a.start-b.start),r=rng('cork');
   const cols=['#e11d48','#2563eb','#16a34a','#f59e0b','#a855f7'];
-  showPage(`<div class="pg">${pgTop('<b>My wall</b> · saved on this device','/me')}
-   <div class="hq-top" style="margin-bottom:18px"><div><h1 style="font:400 44px/1 Anton,Impact,sans-serif;text-transform:uppercase;margin:0">My wall</h1><p style="margin:6px 0 0;color:#a3a3a3">${evs.length} pinned. Sign in with email to keep them on every device and get a heads-up the day before.</p></div><div><a class="chipl y" href="#" onclick="toast('Calendar feed of your pins');return false">Subscribe to my pins</a><a class="chipl" href="#" onclick="toast('Share link copied');return false">Share my wall</a></div></div>
+  showPage(`<div class="pg">${pgTop('<b>My pins</b>','/me')}
+   <div class="hq-top" style="margin-bottom:18px"><div><h1 style="font:400 44px/1 Anton,Impact,sans-serif;text-transform:uppercase;margin:0">My wall</h1><p style="margin:6px 0 0;color:#a3a3a3">${evs.length} pinned. ${sess.get()?'Saved to your account.':'Saved on this device. <a href="/sign-in" style="color:#ffd400">Sign in</a> to see them on your other devices.'}</p></div><div></div></div>
    <div class="cork">${evs.length?evs.map(e=>`<div class="st-item" style="--rr:${((r()-.5)*6).toFixed(1)}deg"><span class="pin tack" style="--tc:${cols[Math.floor(r()*cols.length)]}"></span><div data-ev="${e.id}" data-w="150"></div><span>${e.start<TODAY?'Been there':F.dow(e.start)+' '+F.mon(e.start)+' '+F.day(e.start)}</span></div>`).join(''):`<div class="cork-empty">Nothing pinned yet.<small>Hover a poster on the wall and tap the pin at the top (on phones it's always showing).</small></div>`}</div></div>`,
    ()=>{for(const it of $$('.cork .st-item',PAGE)){const pw=$('.pw',it);if(pw){pw.style.setProperty('--tf',`rotate(${it.style.getPropertyValue('--rr')})`);const tk=$('.tack',it);pw.append(tk)}}});
 }
@@ -636,6 +645,14 @@ function sharePage(slug){
 /* ═════════ map view ═════════ */
 const AREAS={region:{name:'NE Florida',b:[29.5,30.5,-82.55,-81.15]},jax:{name:'Jacksonville',b:[30.13,30.37,-81.76,-81.35]},staug:{name:'St. Augustine',b:[29.85,29.94,-81.36,-81.26]},gnv:{name:'Gainesville',b:[29.61,29.68,-82.39,-82.3]}};
 let mapArea='region';
+// A city circle is as big as its words need: grow it until every line fits inside the curve with room to spare.
+const BLOB={num:34,lab:14,pad:11};
+function blobSize(n,lines){
+  const g=(blobSize.c??=document.createElement('canvas').getContext('2d')),w=(t,s)=>{g.font=`400 ${s}px Anton, Impact, sans-serif`;return g.measureText(t).width+t.length*.3};
+  const h=BLOB.num+4+lines.length*(BLOB.lab+2),rows=[[w(String(n),BLOB.num),-h/2],...lines.map((l,i)=>[w(l.toUpperCase(),BLOB.lab),-h/2+BLOB.num+4+(i+1)*(BLOB.lab+2)])];
+  let r=36+Math.min(18,n*.5);for(const[wd,y]of rows)r=Math.max(r,Math.hypot(wd/2,y)+BLOB.pad);
+  return Math.ceil(r*2);
+}
 function renderMap(){
   const M=$('#map'),W=M.clientWidth||innerWidth,H=M.clientHeight||innerHeight-80,A=AREAS[mapArea],[la0,la1,lo0,lo1]=A.b;
   const k=Math.cos(30*Math.PI/180),sx=W/((lo1-lo0)*k),sy=H/(la1-la0),s=Math.min(sx,sy)*.9,ox=(W-(lo1-lo0)*k*s)/2,oy=(H-(la1-la0)*s)/2;
@@ -647,11 +664,14 @@ function renderMap(){
   const roads=line([[30.6,-81.62],[30.33,-81.67],[30.2,-81.6],[29.95,-81.42],[29.6,-81.3]],Math.max(2,s*.004),'#fff')+line([[30.32,-81.67],[30.3,-82.0],[30.25,-82.5]],Math.max(2,s*.004),'#fff')+line([[30.45,-82.47],[29.95,-82.42],[29.66,-82.38],[29.4,-82.3]],Math.max(2,s*.004),'#fff')+line([[30.29,-81.39],[30.29,-81.6],[30.31,-81.66]],Math.max(1.5,s*.003),'#fff')+line([[29.9,-81.31],[29.85,-81.7],[29.67,-82.32]],Math.max(1.5,s*.003),'#fff');
   const grid=Array.from({length:14},(_,i)=>`<line x1="${i*W/13}" y1="0" x2="${i*W/13}" y2="${H}" stroke="#d9cdb0" stroke-width="1"/><line x1="0" y1="${i*H/13}" x2="${W}" y2="${i*H/13}" stroke="#d9cdb0" stroke-width="1"/>`).join('');
   const evs=[];for(let c=0;c<Math.max(state.cycles,2);c++)evs.push(...cycleEvents(c).filter(e=>match(e)&&!e.pending));
-  let marks='';
+  let marks='';const blobs=[];
   if(mapArea==='region'){
     const groups={'Jacksonville':['Jacksonville','jax'],'Jax Beach':['Jax Beach','jax'],'St. Augustine':['St. Augustine','staug'],'Gainesville':['Gainesville','gnv']};
-    for(const[city,[lbl,area]]of Object.entries(groups)){const n=evs.filter(e=>e.city===city).length;if(!n)continue;const[x,y]=P(...CITYC[city]),d=Math.round(64+Math.min(50,n*1.4));
-      marks+=`<button class="city-blob" data-area="${area}" style="left:${x}px;top:${y}px;width:${d}px;height:${d}px"><span><b>${n}</b>${esc(lbl)}</span></button>`}
+    for(const[city,[lbl,area]]of Object.entries(groups)){const n=evs.filter(e=>e.city===city).length;if(!n)continue;const[x,y]=P(...CITYC[city]),lines=lbl==='St. Augustine'?['St.','Augustine']:[lbl],d=blobSize(n,lines);blobs.push({n,lines,area,city,x,y,d})}
+    // keep neighbours (Jax and Jax Beach) from covering each other
+    for(let it=0;it<40;it++)for(let i=0;i<blobs.length;i++)for(let j=i+1;j<blobs.length;j++){const a=blobs[i],b=blobs[j],dx=b.x-a.x,dy=b.y-a.y,q=Math.hypot(dx,dy)||1,min=(a.d+b.d)/2+8;if(q<min){const f=(min-q)/2/q;a.x-=dx*f;a.y-=dy*f;b.x+=dx*f;b.y+=dy*f}}
+    for(const{n,lines,area,city,x:bx,y:by,d}of blobs){const r=d/2+6,x=Math.max(r,Math.min(W-r,bx)),y=Math.max(r+100,Math.min(H-r-34,by));
+      marks+=`<button class="city-blob" data-area="${area}" style="left:${x}px;top:${y}px;width:${d}px;height:${d}px" aria-label="${n} event${n===1?'':'s'} in ${esc(city)}: zoom in"><span><b>${n}</b>${lines.map(l=>`<i>${esc(l)}</i>`).join('')}</span></button>`}
   }else{
     const byV=new Map();for(const e of evs){const v=venueOf(e);if(v.lat<la0||v.lat>la1||v.lng<lo0||v.lng>lo1)continue;if(!byV.has(e.venue))byV.set(e.venue,[]);byV.get(e.venue).push(e)}
     const pts=[...byV].map(([name,l])=>{const v=venueOf(l[0]),[x,y]=P(v.lat,v.lng);return {name,l,x,y}});
@@ -662,7 +682,7 @@ function renderMap(){
   }
   M.innerHTML=`<svg class="base" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><rect width="${W}" height="${H}" fill="#e9dfc7"/>${grid}${sea}${river}${roads}</svg><div class="map-title">${A.name}</div>
    <div class="map-tabs">${Object.entries(AREAS).map(([k2,a])=>`<button data-area="${k2}" class="${k2===mapArea?'on':''}">${a.name}</button>`).join('')}</div>
-   <div class="map-layer map-fade">${marks}</div><aside id="mapside"></aside><div class="map-note">Stylized placeholder map · the build uses MapLibre with this paper style · filters above apply</div>`;
+   <div class="map-layer map-fade">${marks}</div><aside id="mapside"></aside><div class="map-note">${mapArea==='region'?'Tap a city to see its venues':'Tap a venue to see its events'} · your filters apply here too</div>`;
   for(const h of $$('[data-ev]',M)){const ev=byId.get(h.dataset.ev),n=posterNode(ev,0,true);n.style.width='54px';n.style.height=(54/(ev.ar||AR[ev.tpl]))+'px';n.querySelector('a').tabIndex=-1;h.replaceWith(n)}
   M.onclick=e=>{const a=e.target.closest('[data-area]');if(a){mapArea=a.dataset.area;renderMap();return}
     const mk=e.target.closest('.mk');if(mk){e.preventDefault();const l=evs.filter(x=>x.venue===mk.dataset.venue).sort((a,b)=>a.start-b.start),v=VENUES[mk.dataset.venue]||{};const side=$('#mapside');
@@ -696,7 +716,7 @@ async function sendPost(fm){
 const AUTH_KEY='ilg-admin-session';
 const sess={get(){try{return JSON.parse(localStorage.getItem(AUTH_KEY)||'null')}catch(_){return null}},set(v){try{v?localStorage.setItem(AUTH_KEY,JSON.stringify(v)):localStorage.removeItem(AUTH_KEY)}catch(_){}}};
 async function authCall(path,body,token){const r=await fetch(`${CFG.sb}/auth/v1/${path}`,{method:body&&path==='user'?'PUT':'POST',headers:{apikey:CFG.anon,'Content-Type':'application/json',Authorization:'Bearer '+(token||CFG.anon)},body:JSON.stringify(body||{})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error_description||j.msg||j.message||'Sign-in failed');return j}
-const keep=j=>sess.set({at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1e3-6e4});
+const keep=j=>{const o=sess.get()||{},email=j.user?.email||o.email;sess.set({...(o.email===email?o:{}),at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1e3-6e4,email})};
 async function token(){const s=sess.get();if(!s)return null;if(Date.now()<s.exp)return s.at;try{keep(await authCall('token?grant_type=refresh_token',{refresh_token:s.rt}));return sess.get().at}catch(_){sess.set(null);return null}}
 async function api(path,opts={}){const t=await token();if(!t)throw Object.assign(new Error('Sign in first'),{status:401});const r=await fetch(path,{...opts,headers:{...(opts.headers||{}),'Content-Type':'application/json',Authorization:'Bearer '+t}});const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'Request failed'),{status:r.status});return j}
 
@@ -704,7 +724,8 @@ function adminPage(){
   const hp=new URLSearchParams(location.hash.slice(1));
   if(hp.get('access_token')){keep({access_token:hp.get('access_token'),refresh_token:hp.get('refresh_token'),expires_in:+hp.get('expires_in')||3600});history.replaceState(null,'','/admin');if(hp.get('type')==='recovery')return newPasswordForm()}
   if(hp.get('error_description')){history.replaceState(null,'','/admin');toast(hp.get('error_description'))}
-  token().then(t=>t?loadQueue():signInForm());
+  const desk=new URLSearchParams(location.search).get('desk');
+  token().then(t=>t?(desk==='paper'?paperPage():loadQueue()):signInForm());
 }
 function signInForm(msg){
   showPage(`<div class="pg">${pgTop('<b>Admin</b> · sign in','/admin')}<div class="desk" style="display:block"><form class="clip adm-form" id="adminIn" style="max-width:420px;margin:30px auto">
@@ -721,18 +742,18 @@ function signInForm(msg){
 function newPasswordForm(){
   showPage(`<div class="pg">${pgTop('<b>Admin</b> · new password','/admin')}<div class="desk" style="display:block"><form class="clip adm-form" id="adminPw" style="max-width:420px;margin:30px auto"><h2>Choose a new password</h2>
    <label class="f"><span>New password</span><input type="password" name="pw" required minlength="8" autocomplete="new-password"></label><button class="go" type="submit">Save →</button></form></div></div>`,()=>{
-    const fm=$('#adminPw');fm.pw.focus();fm.onsubmit=async e=>{e.preventDefault();try{await authCall('user',{password:fm.pw.value},await token());toast('Password saved');loadQueue()}catch(err){toast(err.message)}};
+    const fm=$('#adminPw');fm.pw.focus();fm.onsubmit=async e=>{e.preventDefault();try{await authCall('user',{password:fm.pw.value},await token());toast('Password saved');const w=await who();if(w?.admin)loadQueue();else{await syncPins(true);go('/my-wall')}}catch(err){toast(err.message)}};
   });
 }
 async function loadQueue(){
   try{const {queue}=await api('/api/admin/queue');
     rvQueue=queue.map(e=>{const s=new Date(e.start),en=e.end?new Date(e.end):new Date(s.getTime()+3*3600e3);const ev={...e,start:s,end:en,key:e.id,id:'rv-'+e.id};byId.set(ev.id,ev);return ev});
     rvDone={ok:0,no:0};reviewPage();
-  }catch(err){if(err.status===401||err.status===403){sess.set(null);signInForm(err.message)}else toast(err.message)}
+  }catch(err){if(err.status===401){sess.set(null);signInForm(err.message)}else if(err.status===403)signInForm("You're signed in, but this login can't open the review desk. Use an admin login.");else toast(err.message)}
 }
 function reviewPage(){
-  showPage(`<div class="pg">${pgTop('<b>Review queue</b> · admin','/admin')}<div class="adm-bar"><button class="btn" id="addLink">+ Add from a link</button><a class="btn" href="/email">Weekly email preview</a><button class="btn" id="signOut">Sign out</button></div><div class="desk"><div class="pile" id="pile"></div><div class="rv-stage" id="stage"></div><div id="rvc"></div></div><div id="addBox"></div></div>`,()=>{
-    drawReview(true);$('#signOut').onclick=()=>{sess.set(null);signInForm('Signed out.')};$('#addLink').onclick=addFromLink;
+  showPage(`<div class="pg">${pgTop('<b>Review queue</b> · admin','/admin')}<div class="adm-bar"><button class="btn" id="addLink">+ Add from a link</button><button class="btn" id="paperBtn">Paper styles</button><a class="btn" href="/email">Weekly email sign-up</a><button class="btn" id="signOut">Sign out</button></div><div class="desk"><div class="pile" id="pile"></div><div class="rv-stage" id="stage"></div><div id="rvc"></div></div><div id="addBox"></div></div>`,()=>{
+    drawReview(true);$('#paperBtn').onclick=paperPage;$('#signOut').onclick=async()=>{await signOut();signInForm('Signed out.')};$('#addLink').onclick=addFromLink;
   });
 }
 function drawReview(first){
@@ -740,16 +761,18 @@ function drawReview(first){
   pile.innerHTML=rvQueue.slice(1,5).map((e,i)=>`<div class="pc" style="--r:${(i%2?2:-3)+i}deg;--y:${i*22}px;z-index:${10-i}"><small>${esc(e.source||'Submitted')}</small><b>${esc(e.title)}</b>${F.dow(e.start)} ${F.mon(e.start)} ${F.day(e.start)}</div>`).join('')+`<div class="pile-n">${rvQueue.length} in the pile</div>`;
   const e=rvQueue[0];
   if(!e){stage.innerHTML=`<div class="rv-done">Pile's empty.<br><small style="font-size:18px">${rvDone.ok} approved · ${rvDone.no} rejected</small></div>`;card.innerHTML='';return}
-  stage.innerHTML='';const n=posterNode(e,0,true);n.classList.add('enter');stage.append(n);
+  stage.innerHTML='';const n=posterNode(e,0,!e.paper);n.querySelector('.pin')?.remove();n.classList.add('enter');stage.append(n);
   const checks=e.checks||[];
   card.innerHTML=`<div class="rv-card"><div class="src">${esc(e.source||'')}${e.source_url?` · <a href="${esc(e.source_url)}" target="_blank" rel="noopener">source</a>`:''}${e.ticket?` · <a href="${esc(e.ticket)}" target="_blank" rel="noopener">tickets</a>`:''}</div><h3>${esc(e.title)}</h3><dl><dt>When</dt><dd>${fmtLong(e)}</dd><dt>Where</dt><dd>${esc(e.venue)}${e.area?', '+esc(e.area):''}, ${esc(e.city)}</dd><dt>Price</dt><dd>${esc(e.price)}</dd><dt>About</dt><dd>${esc(e.description||e.sub||'—')}</dd>${e.repeat?`<dt>Repeats</dt><dd>${esc(e.repeat)} (add the next dates by hand)</dd>`:''}${e.note?`<dt>Note</dt><dd>${esc(e.note)}</dd>`:''}</dl><ul class="checks">${checks.map(([c,t])=>`<li class="${c}">${esc(t)}</li>`).join('')}</ul>
+   <label class="f"><span>Paper</span>${paperSelect(e.paper,'id="rvPaper"')}</label>
    <div class="rv-act"><button class="btn ok" onclick="reviewAct('ok')">Approve<span class="kbd">A</span></button><button class="btn no" onclick="reviewAct('no')">Reject<span class="kbd">R</span></button><button class="btn sk" onclick="reviewAct('skip')">Skip for now<span class="kbd">S</span></button></div><p class="fine">Approving puts it on the wall, the sitemap and the weekly email (live within about 5 minutes).${e.wantsEmail?' The submitter asked to be emailed when it goes up.':''}</p></div>`;
+  $('#rvPaper').onchange=ev=>{e.paper=ev.target.value||undefined;const n=posterNode(e,0,!e.paper);$('.pw',stage).replaceWith(n)};
 }
 let rvBusy=false;
 async function reviewAct(kind){
   const stage=$('#stage');if(rvBusy||!stage||!rvQueue.length)return;rvBusy=true;const e=rvQueue[0],pw=$('.pw',stage);
   if(kind==='skip'){rvQueue.push(rvQueue.shift());rvBusy=false;drawReview();return}
-  try{const r=await api('/api/admin/act',{method:'POST',body:JSON.stringify({id:e.key,action:kind==='ok'?'approve':'reject'})});if(r.emailed)toast('Approved and the submitter was emailed')}
+  try{const r=await api('/api/admin/act',{method:'POST',body:JSON.stringify({id:e.key,action:kind==='ok'?'approve':'reject',paper:e.paper})});if(r.emailed)toast('Approved and the submitter was emailed')}
   catch(err){rvBusy=false;toast(err.message);if(err.status===401||err.status===403)signInForm(err.message);return}
   stage.append(el('div','big-stamp '+(kind==='ok'?'ok':'no'),kind==='ok'?'APPROVED':'REJECTED'));
   setTimeout(()=>{pw&&pw.classList.add(kind==='ok'?'fly':'crumple');const b=$('.big-stamp',stage);if(b){b.style.transition='opacity .3s';b.style.opacity=0}},420);
@@ -802,9 +825,125 @@ function emailPage(){
   });
 }
 
+/* ═════════ accounts: one sign-in for everyone; pins follow you; admins get their desks ═════════ */
+async function who(){
+  const t=await token();if(!t)return null;const s=sess.get();
+  if(s.email&&s.admin!==undefined)return s;
+  try{
+    const h={apikey:CFG.anon,Authorization:'Bearer '+t};
+    const[u,a]=await Promise.all([fetch(`${CFG.sb}/auth/v1/user`,{headers:h}).then(r=>r.ok?r.json():{}),
+      fetch(`${CFG.sb}/rest/v1/rpc/is_admin`,{method:'POST',headers:{...h,'Content-Type':'application/json','Content-Profile':'ilovegaam'},body:'{}'}).then(r=>{if(!r.ok)throw 0;return r.json()})]);
+    const n={...sess.get(),email:u.email||s.email,admin:a===true};sess.set(n);return n;
+  }catch(_){return s}
+}
+async function pinsApi(method,query='',body){
+  const t=await token();if(!t)throw new Error('signed out');
+  const r=await fetch(`${CFG.sb}/rest/v1/pins${query}`,{method,headers:{apikey:CFG.anon,Authorization:'Bearer '+t,'Content-Type':'application/json','Accept-Profile':'ilovegaam','Content-Profile':'ilovegaam',Prefer:'resolution=ignore-duplicates'},body:body&&JSON.stringify(body)});
+  if(!r.ok)throw new Error('Pins '+r.status);return method==='GET'?r.json():null;
+}
+// Right after signing in, this device's pins join the account. After that the account is the source of truth.
+async function syncPins(merge){
+  if(!sess.get())return;
+  try{
+    const remote=(await pinsApi('GET','?select=key')).map(p=>p.key);
+    if(merge){const add=[...saved].filter(k=>!remote.includes(k));if(add.length)await pinsApi('POST','?on_conflict=user_id,key',add.map(key=>({key})));remote.push(...add)}
+    saved.clear();remote.forEach(k=>saved.add(k));persist();
+    for(const b of $$('[data-save]')){const on=saved.has(b.dataset.save);b.classList.toggle('on',on);if(b.classList.contains('saveb'))b.textContent=on?'Pinned':'Pin it'}
+    if(location.pathname==='/my-wall')myWallPage();
+    return true;
+  }catch(_){return false}
+}
+function pushPin(id,on){
+  if(!sess.get())return;
+  (on?pinsApi('POST','?on_conflict=user_id,key',[{key:id}]):pinsApi('DELETE','?key=eq.'+encodeURIComponent(id))).catch(()=>toast("Couldn't save that to your account. It's still on this device."));
+}
+async function signOut(){
+  const t=await token();
+  // Pins are safe in the account, so clear them from a device someone else may use next.
+  if(t&&await syncPins(true)){saved.clear();persist();for(const b of $$('[data-save].on'))b.classList.remove('on')}
+  if(t)try{await authCall('logout?scope=local',{},t)}catch(_){}
+  sess.set(null);
+}
+function signInPage(){
+  if(sess.get()){who().then(w=>{if(w)go('/my-wall');else signInPage()});return}
+  showPage(`<div class="pg">${pgTop('<b>Sign in</b>','/sign-in')}<div class="desk" style="display:block"><form class="clip adm-form" id="signIn" style="max-width:420px;margin:30px auto" novalidate>
+   <h1 class="clip-h">Sign in</h1><p class="lede">Use your GAAM login. Your pins come with you to every device.</p>
+   <p class="ferr" id="siErr" role="alert"></p>
+   <label class="f"><span>Email</span><input type="email" name="email" required autocomplete="username" aria-describedby="siErr"></label>
+   <label class="f"><span>Password</span><input type="password" name="password" required autocomplete="current-password" aria-describedby="siErr"></label>
+   <button class="go" type="submit">Sign in →</button><p style="margin:16px 0 0"><button type="button" class="linkbtn" id="siForgot">Forgot your password?</button></p></form></div></div>`,()=>{
+    const fm=$('#signIn'),say=(m,f)=>{$('#siErr').textContent=m;for(const i of [fm.email,fm.password])i.toggleAttribute('aria-invalid',i===f);if(f)f.focus()};
+    fm.email.focus();
+    fm.onsubmit=async e=>{e.preventDefault();
+      if(!fm.email.value.trim()||!fm.email.checkValidity())return say('Enter your email address, like you@example.com.',fm.email);
+      if(!fm.password.value)return say('Enter your password.',fm.password);
+      const b=$('.go',fm);b.disabled=true;
+      try{keep(await authCall('token?grant_type=password',{email:fm.email.value.trim(),password:fm.password.value}));const w=await who();await syncPins(true);toast('Signed in');if(w?.admin){history.replaceState(null,'','/admin');loadQueue()}else go('/my-wall')}
+      catch(err){say(/invalid/i.test(err.message)?"That email and password don't match. Check both and try again.":err.message,fm.password)}
+      b.disabled=false};
+    $('#siForgot').onclick=async()=>{if(!fm.email.value.trim()||!fm.email.checkValidity())return say('Type your email address first, then press "Forgot your password?" again.',fm.email);
+      try{await authCall('recover?redirect_to='+encodeURIComponent(location.origin+'/admin'),{email:fm.email.value.trim()});say('Check your email for a reset link.')}catch(err){say(err.message)}};
+  });
+}
+
+/* ═════════ admin: paper styles ═════════ */
+const PAPER_NAMES={fresh:'Fresh',worn:'Worn',battered:'Battered'};
+const paperSelect=(v,attrs)=>`<select ${attrs}><option value="">Follow the wall</option>${Object.entries(PAPER_NAMES).map(([k,n])=>`<option value="${k}"${v===k?' selected':''}>${n}</option>`).join('')}</select>`;
+async function paperPage(){
+  let cur;try{cur=await api('/api/admin/paper')}catch(err){if(err.status===401||err.status===403)signInForm(err.message);else toast(err.message);return}
+  history.replaceState(null,'','/admin?desk=paper');
+  paperMode=cur.mode;for(const e of byId.values())e.paper=cur.locked[e.slug];
+  const evs=REAL.up,modes=[['random','Random','Each poster gets fresh or worn'],['fresh','All fresh','Just pasted up'],['worn','All worn','Creased, a few torn corners'],['battered','All battered','Ripped and faded']];
+  showPage(`<div class="pg">${pgTop('<b>Paper styles</b> · admin','/admin')}<div class="adm-bar"><button class="btn" id="toQueue">← Review desk</button></div>
+   <h1 class="pp-h">Paper styles</h1><p class="pp-sub" id="ppMsg" role="status">Visitors can't change these. Updates show on the wall within about 5 minutes.</p>
+   <fieldset class="pp-modes"><legend>The whole wall</legend>${modes.map(([v,n,d])=>`<label class="pp-mode"><input type="radio" name="ppMode" value="${v}"${v===cur.mode?' checked':''}><span class="pp-demo" data-demo="${v}" aria-hidden="true"></span><b>${n}</b><small>${d}</small></label>`).join('')}</fieldset>
+   <h2>Single events</h2><p class="pp-sub">Lock one event to a style and it ignores the setting above.</p>
+   <ul class="pp-list">${evs.map((e,i)=>`<li><span class="pp-th" data-slug="${esc(e.slug)}" aria-hidden="true"></span><label for="pp${i}"><b>${esc(e.title)}</b><small>${fmtLong(e)}</small></label>${paperSelect(e.paper,`id="pp${i}" data-slug="${esc(e.slug)}"`)}</li>`).join('')||'<li>No upcoming events.</li>'}</ul></div>`,()=>{
+    const pic=(ev,w)=>{const n=posterNode(ev,0);n.querySelector('.pin')?.remove();n.querySelector('.pick')?.remove();n.querySelector('a').tabIndex=-1;n.inert=true;n.style.width=w+'px';n.style.height=w/(ev.ar||AR[ev.tpl])+'px';return n};
+    const demo=evs.find(e=>!e.img)||evs[0];
+    if(demo)for(const h of $$('[data-demo]')){const m=h.dataset.demo;for(const p of m==='random'?['fresh','worn']:[m])h.append(pic({...demo,paper:p},m==='random'?62:78))}
+    const thumbs=()=>{for(const h of $$('.pp-th'))h.replaceChildren(pic(byId.get(h.dataset.slug),52))};thumbs();
+    const say=m=>{$('#ppMsg').textContent=m;toast(m)};
+    $('#toQueue').onclick=()=>{history.replaceState(null,'','/admin');loadQueue()};
+    for(const r of $$('[name=ppMode]'))r.onchange=async()=>{const was=paperMode;try{await api('/api/admin/paper',{method:'POST',body:JSON.stringify({mode:r.value})});paperMode=r.value;thumbs();render(true);say('Saved: '+modes.find(m=>m[0]===r.value)[1])}catch(err){$(`[name=ppMode][value=${was}]`).checked=true;say(err.message)}};
+    for(const s of $$('.pp-list select'))s.onchange=async()=>{const ev=byId.get(s.dataset.slug),was=ev.paper;try{await api('/api/admin/paper',{method:'POST',body:JSON.stringify({slug:s.dataset.slug,paper:s.value})});ev.paper=s.value||undefined;thumbs();render(true);say(`Saved: ${ev.title}`)}catch(err){s.value=was||'';say(err.message)}};
+  });
+}
+
+/* ═════════ the full menu (a native dialog: focus stays inside, Esc closes, focus returns to the button) ═════════ */
+const MENU=$('#menu'),menuBtn=$('#menuBtn');
+function drawAccount(s){
+  $('#mAcct').innerHTML=s?`<p>Signed in${s.email?` as <b>${esc(s.email)}</b>`:''}</p>${s.admin?'<a class="mn-act" href="/admin">Review desk</a><a class="mn-act" href="/admin?desk=paper">Paper styles</a>':''}<button type="button" class="mn-act" id="mOut">Sign out</button>`
+    :`<p>Keep your pins on every device.</p><a class="mn-act pri" href="/sign-in" data-nav="signin">Sign in</a>`;
+}
+function openMenu(){
+  setFilters(false);$('#mq').value=state.q;$('#mPins').innerHTML=saved.size?`${saved.size}<span class="sr"> saved</span>`:'';
+  const at=PAGE.hidden?state.view:{'/my-wall':'pins','/email':'email'}[location.pathname];
+  for(const a of $$('[data-nav]',MENU))a.dataset.nav===at?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');
+  for(const b of $$('[data-city],[data-cat]',MENU))b.setAttribute('aria-pressed',b.dataset.city?state.city===b.dataset.city:state.cat===b.dataset.cat);
+  drawAccount(sess.get());who().then(drawAccount);
+  MENU.showModal();MENU.scrollTop=0;menuBtn.setAttribute('aria-expanded','true');
+}
+const closeMenu=()=>MENU.close();
+function toWall(view){state.view=view;document.body.dataset.view=view;state.cycles=view==='list'?2:1;go('/');syncControls();layout();render()}
+const landed=()=>{const f=document.activeElement;if(!f||f===document.body||f===menuBtn)(PAGE.hidden?(state.view==='list'?$('#list'):street):PAGE).focus({preventScroll:true})};
+PAGE.tabIndex=-1;$('#list').tabIndex=-1;
+menuBtn.onclick=openMenu;$('#menuX').onclick=closeMenu;
+MENU.addEventListener('close',()=>menuBtn.setAttribute('aria-expanded','false'));
+MENU.addEventListener('click',async e=>{
+  const a=e.target.closest('a'),b=e.target.closest('button');
+  if(a){if(e.metaKey||e.ctrlKey||e.shiftKey)return;const v=a.dataset.nav;if(!v){closeMenu();return}
+    e.preventDefault();e.stopPropagation();closeMenu();if(v==='walk'||v==='list')toWall(v);else go(a.getAttribute('href'));landed();return}
+  if(b?.id==='mOut'){b.disabled=true;await signOut();drawAccount(null);$('.mn-act',MENU).focus();$('#mPins').innerHTML='';toast('Signed out');if(location.pathname==='/admin')go('/');return}
+  if(b?.dataset.city||b?.dataset.cat){const k=b.dataset.city?'city':'cat',v=b.dataset[k];state[k]=state[k]===v?'all':v;closeMenu();toWall(state.view==='map'?'walk':state.view);toast(`${state.count} event${state.count===1?'':'s'}`);landed()}
+});
+$('#mSearch').onsubmit=e=>{e.preventDefault();state.q=$('#mq').value.trim();$('#q').value=state.q;Object.assign(state,{city:'all',cat:'all',when:'all'});closeMenu();toWall(state.view==='map'?'walk':state.view);
+  toast(state.q?`${state.count} match${state.count===1?'':'es'} for "${state.q}"`:'Showing everything');landed()};
+syncPins(false);
+
 /* the old site's offline copy: remove it if it is still registered */
 try{navigator.serviceWorker&&navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{})}catch(_){}
 
 /* boot */
 syncControls();layout();render();route();
-document.fonts&&document.fonts.ready.then(()=>{if(layout())render(true)});
+document.fonts&&document.fonts.ready.then(()=>{if(layout()||state.view==='map')render(true)});
