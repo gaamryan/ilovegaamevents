@@ -802,6 +802,9 @@ function emailPage(){
   });
 }
 
+/* the old site's offline copy: remove it if it is still registered */
+try{navigator.serviceWorker&&navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{})}catch(_){}
+
 /* boot */
 syncControls();layout();render();route();
 document.fonts&&document.fonts.ready.then(()=>{if(layout())render(true)});

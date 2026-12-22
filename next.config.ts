@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
       { source: "/admin/:path+", destination: "/admin", permanent: false },
     ];
   },
+  // The retiring service worker must never be cached, or old phones keep the old app longer.
+  async headers() {
+    return [{ source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }, { key: "Service-Worker-Allowed", value: "/" }] }];
+  },
 };
 
 export default nextConfig;
