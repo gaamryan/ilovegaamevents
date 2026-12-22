@@ -7,8 +7,7 @@ const nextConfig: NextConfig = {
     return [
       { source: "/categories", destination: "/", permanent: true },
       { source: "/categories/:slug", destination: "/", permanent: true },
-      { source: "/admin", destination: "/", permanent: false },
-      { source: "/admin/:path*", destination: "/", permanent: false },
+      { source: "/admin/:path+", destination: "/admin", permanent: false },
     ];
   },
 };

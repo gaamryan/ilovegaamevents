@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { getWallData, IS_DEV_SITE, SITE_URL, type WallData } from "@/lib/data";
+import { ANON_KEY, getWallData, IS_DEV_SITE, SITE_URL, SUPABASE, type WallData } from "@/lib/data";
 
 // The wall's markup (header, street, layers). The wall script fills it in on the client.
 const SHELL = readFileSync(join(process.cwd(), "src/lib/shell.html"), "utf8");
@@ -72,7 +72,7 @@ function pageHtml(path: string[], d: WallData): { html: string; ld: object | nul
   return null;
 }
 
-const OPEN = new Set(["map", "my-wall", "share"]);
+const OPEN = new Set(["map", "my-wall", "share", "admin", "post", "email"]);
 const DEFAULT_TITLE = "I Love GAAM: Gaming, Art & Music Events in Jacksonville, St. Augustine & Gainesville";
 const DEFAULT_DESC = "Walk the wall: upcoming gaming, art and music events in Jacksonville, Jax Beach, St. Augustine and Gainesville, FL.";
 const json = (x: unknown) => JSON.stringify(x).replace(/</g, "\\u003c");
@@ -89,7 +89,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/[[...path]]">) {
     detail = pageHtml(path, d);
     if (!detail) return new Response(`<!doctype html><meta charset="utf-8"><title>Not found · I Love GAAM</title><body style="background:#161616;color:#eee;font-family:monospace;padding:40px"><h1>Not on the wall</h1><p><a style="color:#ffd400" href="/">Back to the wall</a></p>`, { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } });
   }
-  const slim = (e: Ev) => { const { description: _d, cats: _c, ...rest } = e; return rest; };
+  const slim = (e: Ev) => { const { description: _d, cats: _c, id: _i, status: _s, source: _so, created: _cr, ...rest } = e; return rest; };
   const payload = { events: d.events.map(slim), past: d.past.map(slim), venues: d.venues, series: d.series, orgs: d.orgs };
   const ld = detail?.ld ?? {
     "@context": "https://schema.org", "@type": "ItemList",
@@ -108,7 +108,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/[[...path]]">) {
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
 <link rel="canonical" href="${esc(canonical)}">
-${IS_DEV_SITE ? '<meta name="robots" content="noindex,nofollow">' : ""}
+${IS_DEV_SITE || path[0] === "admin" ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(canonical)}"><meta property="og:type" content="website">
 <meta name="theme-color" content="#121212">
 <link rel="preload" href="/fonts/permanent-marker-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -120,6 +120,7 @@ ${IS_DEV_SITE ? '<meta name="robots" content="noindex,nofollow">' : ""}
 ${shell}
 <script type="application/ld+json" id="ld"></script>
 <script id="__data" type="application/json">${json(payload)}</script>
+<script>window.ILG=${json({ sb: SUPABASE, anon: ANON_KEY })}</script>
 <script src="/wall.js" defer></script>
 </body>
 </html>`;

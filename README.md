@@ -10,3 +10,12 @@ The "Event Wall" redesign of ilovegaam.com, off Lovable.
 - **Not yet:** posting an event, the review queue, the weekly digest, the event-scouting importers (they used Lovable AI on the old site).
 
 This branch (`rebuild`) shares no history with `main`, which Lovable still deploys.
+
+## Features (Dec 2026)
+
+- **Post an event** (`+ Post an event`): flyer goes to the public `ilovegaam-uploads/submissions/` bucket folder, the form calls `/api/submit` → `ilovegaam.submit_event()` (rate-limited, saves as `pending`).
+- **Review desk** at `/admin`: sign in with a gaam-sites login listed in `ilovegaam.admins`. Approve / reject / skip (keys A, R, S). Approving clears the page cache and, if email is on, tells the submitter. "Add from a link" reads an event page's schema.org data to prefill a new event.
+- **Weekly email** at `/email`: double opt-in sign-up, Thursday 9am ET send via Vercel cron (`/api/cron/digest`), one-click unsubscribe.
+- No service-role key anywhere: public actions are SECURITY DEFINER functions, admin actions run as the admin's own login (row level security), and server-only functions check `ILG_SERVER_SECRET`. Schema in `supabase/2026-12-21-features.sql`.
+
+Env: `SUPABASE_ANON_KEY`, `SITE_URL`, `SITE_ENV`, `ILG_SERVER_SECRET`, `CRON_SECRET`, and for email `RESEND_API_KEY` + `EMAIL_FROM` (email stays off until both are set).

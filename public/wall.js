@@ -363,7 +363,7 @@ function openSubmit(){
     <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
    </fieldset>
    <button class="go" type="submit">Paste it up →</button>
-   <p class="fine">Mockup: nothing is sent. In the real build this saves to the events table as "pending", and it shows up in the admin review queue alongside scouted events.</p>
+   <p class="fine">We review every post before it goes up. Your email stays private: we only use it about this event (and the "on the wall" note if you tick it).</p>
   </form></section>`;
   S.hidden=false;S.classList.remove('out');void S.offsetWidth;S.classList.add('in');document.body.style.overflow='hidden';
   const fm=$('#sf');fm.date.value=draft.date;fm.time.value=draft.time;
@@ -371,14 +371,14 @@ function openSubmit(){
   fm.addEventListener('input',e=>{const t=e.target;if(t.type==='file')return;draft[t.name]=t.type==='checkbox'?t.checked:t.value;preview(t.name==='title'||t.name==='date')});
   $$('.chips button',fm).forEach(b=>b.onclick=()=>{draft.cat=b.dataset.v;syncSub();preview(true)});
   $('#sw').onclick=e=>{const b=e.target.closest('button');if(!b)return;draft.c1=b.dataset.c;syncSub();preview(true)};
-  $('#styles').onclick=e=>{const b=e.target.closest('button');if(!b)return;draft.tpl=b.dataset.t;draft.img=null;$('#upl').innerHTML='Got your own flyer? Upload it instead.';syncSub();preview()};
-  fm.img.onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{const im=new Image();im.onload=()=>{draft.ar=Math.min(.85,Math.max(.6,im.width/im.height));draft.img=rd.result;$('#upl').innerHTML=`Using <b style="font:inherit">${esc(f.name)}</b>. Pick a style above to switch back.`;syncSub();preview()};im.src=rd.result};rd.readAsDataURL(f)};
+  $('#styles').onclick=e=>{const b=e.target.closest('button');if(!b)return;draft.tpl=b.dataset.t;draft.img=null;draft.file=null;$('#upl').innerHTML='Got your own flyer? Upload it instead.';syncSub();preview()};
+  fm.img.onchange=e=>{const f=e.target.files[0];if(!f)return;if(f.size>5e6){toast('That image is over 5 MB');fm.img.value='';return}draft.file=f;const rd=new FileReader();rd.onload=()=>{const im=new Image();im.onload=()=>{draft.ar=Math.min(.85,Math.max(.6,im.width/im.height));draft.img=rd.result;$('#upl').innerHTML=`Using <b style="font:inherit">${esc(f.name)}</b>. Pick a style above to switch back.`;syncSub();preview()};im.src=rd.result};rd.readAsDataURL(f)};
   fm.onsubmit=e=>{e.preventDefault();
     if(fm.website.value)return;
     const need=['title','date','time','venue','email'].filter(n=>!fm[n].value.trim()||!fm[n].checkValidity());
     if(need.length){fm[need[0]].focus();fm[need[0]].scrollIntoView({block:'center',behavior:'smooth'});toast('Missing: '+need.join(', '));return}
     if(!fm.org.checked){toast('Tick the organizer box first');return}
-    posted();
+    sendPost(fm);
   };
   syncSub();preview(true);fm.title.focus();
 }
@@ -395,12 +395,12 @@ function preview(thumbs){
     for(const t of Object.keys(STYLE_NAMES)){const b=el('button');b.type='button';b.dataset.t=t;b.append(posterNode({...ev,tpl:t,img:null,ar:undefined,id:ev.id+t},0,true));b.append(document.createTextNode(STYLE_NAMES[t]));b.querySelector('a').tabIndex=-1;st.append(b)}
     syncSub()},160)}
 }
-function posted(){
-  const ev={...draftEvent(),pending:true,justPosted:true,email:draft.email,source:'Submitted on ilovegaam.com'};ev.id=ev.slug='your-'+slugify(ev.title)+'-'+ymd(ev.start);userPending.push(ev);
+function posted(slug){
+  const ev={...draftEvent(),pending:true,justPosted:true,email:draft.email,source:'Submitted on ilovegaam.com'};ev.id='your-'+(slug||slugify(ev.title));ev.slug=slug||ev.id;userPending.push(ev);
   const pv=$('#submit .pv');pv.innerHTML='';const node=posterNode(ev,0,true);node.classList.add('slam');pv.append(node);
   $('#sf').outerHTML=`<div class="clip done"><h2>Pasted!</h2><p>Your poster is in the review pile. We check submissions every day and put approved events on the wall, usually within 24 hours. ${draft.news?`We'll email <b>${esc(draft.email)}</b> when it's live.`:''}</p>
    <div class="btns"><button class="btn pri" id="seeit">See it on the wall →</button><button class="btn" id="again">Post another</button></div>
-   <p class="fine">Only you see the "pending" version until it's approved. Approved posters get their own page at /events/${esc(ev.slug)}.</p></div>`;
+   <p class="fine">Only you see the "pending" version until it's approved. Once it's up it lives at ilovegaam.com/events/${esc(ev.slug)}.</p></div>`;
   $('#again').onclick=openSubmit;
   $('#seeit').onclick=()=>{
     ev.justPosted=false;
@@ -481,8 +481,9 @@ function route(){
   if((m=h.match(/^#\/share\/(.+)$/)))return sharePage(m[1]);
   if(false)return hqPage();
   if(h==='#/my-wall')return myWallPage();
-  if(false)return reviewPage();
-  if(false)return digestPage();
+  if(h==='#/admin')return adminPage();
+  if(h==='#/email')return emailPage();
+  if(h==='#/post'){history.replaceState(null,'','/');closeLayer(PAGE);openSubmit();return}
   closeLayer(PAGE,()=>{if(lastPoster&&document.contains(lastPoster)){lastPoster.classList.remove('flash');void lastPoster.offsetWidth;lastPoster.classList.add('flash');lastPoster=null}});
 }
 function findEv(slug){if(byId.has(slug))return byId.get(slug);for(let c=-1;c<MAXC;c++){const e=cycleEvents(c).find(x=>x.slug===slug);if(e)return e}return userPending.find(e=>e.slug===slug)}
@@ -601,28 +602,6 @@ function sampleSubs(){
    mk({title:'Synth Swap Meet',sub:'Buy, sell and trade synths, pedals and drum machines',cat:'music',city:'Gainesville',venue:'The Cellar',area:'Downtown',price:'Free',tpl:'fest',c1:'#a855f7',c2:'#1e1b4b',source:'Submitted by organizer (verified)',checks:[['','Organizer is verified'],['','Venue matched: The Cellar'],['','No duplicate found']]},11,'12:00')
   ];
 }
-function reviewPage(){
-  if(!rvQueue.length&&!rvDone.ok&&!rvDone.no)rvQueue=[...userPending.filter(e=>e.pending),...sampleSubs()];
-  showPage(`<div class="pg">${pgTop('<b>Review queue</b> · admin','/admin/review')}<div class="desk"><div class="pile" id="pile"></div><div class="rv-stage" id="stage"></div><div id="rvc"></div></div></div>`,()=>drawReview(true));
-}
-function drawReview(first){
-  const pile=$('#pile'),stage=$('#stage'),card=$('#rvc');if(!stage)return;
-  pile.innerHTML=rvQueue.slice(1,5).map((e,i)=>`<div class="pc" style="--r:${(i%2?2:-3)+i}deg;--y:${i*22}px;z-index:${10-i}"><small>${esc(e.source||'Submitted')}</small><b>${esc(e.title)}</b>${F.dow(e.start)} ${F.mon(e.start)} ${F.day(e.start)}</div>`).join('')+`<div class="pile-n">${rvQueue.length} in the pile</div>`;
-  const e=rvQueue[0];
-  if(!e){stage.innerHTML=`<div class="rv-done">Pile's empty.<br><small style="font-size:18px">${rvDone.ok} approved · ${rvDone.no} rejected</small></div>`;card.innerHTML='';return}
-  stage.innerHTML='';const n=posterNode(e,0,true);n.classList.add('enter');stage.append(n);
-  const checks=e.checks||[['','Submitted on ilovegaam.com by '+(e.email||'you')],['','Organizer box ticked'],['warn','New submitter: check the venue address']];
-  card.innerHTML=`<div class="rv-card"><div class="src">${esc(e.source||'Submitted on ilovegaam.com')}</div><h3>${esc(e.title)}</h3><dl><dt>When</dt><dd>${fmtLong(e)}</dd><dt>Where</dt><dd>${esc(e.venue)}, ${esc(e.area)}, ${esc(e.city)}</dd><dt>Price</dt><dd>${esc(e.price)}</dd><dt>One-liner</dt><dd>${esc(e.sub)}</dd></dl><ul class="checks">${checks.map(([c,t])=>`<li class="${c}">${esc(t)}</li>`).join('')}</ul>
-   <div class="rv-act"><button class="btn ok" onclick="reviewAct('ok')">Approve<span class="kbd">A</span></button><button class="btn no" onclick="reviewAct('no')">Reject<span class="kbd">R</span></button><button class="btn sk" onclick="reviewAct('skip')">Skip for now<span class="kbd">S</span></button></div><p class="fine">Approving sets status to "approved": the poster goes on the wall, into the sitemap and the feeds.</p></div>`;
-}
-let rvBusy=false;
-function reviewAct(kind){
-  const stage=$('#stage');if(rvBusy||!stage||!rvQueue.length)return;rvBusy=true;const e=rvQueue[0],pw=$('.pw',stage);
-  if(kind==='skip'){rvQueue.push(rvQueue.shift());rvBusy=false;drawReview();return}
-  stage.append(el('div','big-stamp '+(kind==='ok'?'ok':'no'),kind==='ok'?'APPROVED':'REJECTED'));
-  setTimeout(()=>{pw.classList.add(kind==='ok'?'fly':'crumple');$('.big-stamp',stage).style.transition='opacity .3s';$('.big-stamp',stage).style.opacity=0},420);
-  setTimeout(()=>{rvQueue.shift();rvDone[kind]++;if(kind==='ok'&&e.pending){e.pending=false;toast('Approved: it is on the wall now');render(true)}rvBusy=false;drawReview()},RM()?50:1000);
-}
 
 /* weekly digest email */
 function digestPage(){
@@ -691,6 +670,137 @@ function renderMap(){
       fillPosters(side);side.classList.add('open');$('.x',side).onclick=()=>side.classList.remove('open')}};
 }
 window.addEventListener('resize',()=>{if(state.view==='map')renderMap()});
+
+
+/* ═════════ real posting: upload the flyer (if any), then save as pending ═════════ */
+const CFG=window.ILG||{};
+async function sendPost(fm){
+  const go=$('.go',fm);if(go.disabled)return;go.disabled=true;go.textContent='Pasting…';
+  try{
+    let image_url=null;
+    if(draft.file){
+      const ext=(draft.file.type.split('/')[1]||'jpg').replace('jpeg','jpg'),path=`submissions/${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;
+      const up=await fetch(`${CFG.sb}/storage/v1/object/ilovegaam-uploads/${path}`,{method:'POST',headers:{apikey:CFG.anon,Authorization:'Bearer '+CFG.anon,'Content-Type':draft.file.type,'x-upsert':'false'},body:draft.file});
+      if(!up.ok)throw new Error('The image upload failed. Try a smaller JPG or PNG.');
+      image_url=`${CFG.sb}/storage/v1/object/public/ilovegaam-uploads/${path}`;
+    }
+    const c2=draftEvent().c2;
+    const r=await fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:draft.title,sub:draft.sub,cat:draft.cat,date:draft.date,time:draft.time,end_time:draft.endTime,repeat:draft.repeat,venue:draft.venue,area:draft.area,city:draft.city,free:!!draft.free,price:draft.price,ticket:draft.ticket,tpl:draft.tpl,c1:draft.c1,c2,email:draft.email,organizer_ok:!!fm.org.checked,news:!!fm.news.checked,website:fm.website.value,image_url})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||'Something went wrong. Try again in a minute.');
+    posted(j.slug);
+  }catch(err){toast(err.message);go.disabled=false;go.textContent='Paste it up →'}
+}
+
+/* ═════════ admin: sign in + review desk + add from a link ═════════ */
+const AUTH_KEY='ilg-admin-session';
+const sess={get(){try{return JSON.parse(localStorage.getItem(AUTH_KEY)||'null')}catch(_){return null}},set(v){try{v?localStorage.setItem(AUTH_KEY,JSON.stringify(v)):localStorage.removeItem(AUTH_KEY)}catch(_){}}};
+async function authCall(path,body,token){const r=await fetch(`${CFG.sb}/auth/v1/${path}`,{method:body&&path==='user'?'PUT':'POST',headers:{apikey:CFG.anon,'Content-Type':'application/json',Authorization:'Bearer '+(token||CFG.anon)},body:JSON.stringify(body||{})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error_description||j.msg||j.message||'Sign-in failed');return j}
+const keep=j=>sess.set({at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1e3-6e4});
+async function token(){const s=sess.get();if(!s)return null;if(Date.now()<s.exp)return s.at;try{keep(await authCall('token?grant_type=refresh_token',{refresh_token:s.rt}));return sess.get().at}catch(_){sess.set(null);return null}}
+async function api(path,opts={}){const t=await token();if(!t)throw Object.assign(new Error('Sign in first'),{status:401});const r=await fetch(path,{...opts,headers:{...(opts.headers||{}),'Content-Type':'application/json',Authorization:'Bearer '+t}});const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'Request failed'),{status:r.status});return j}
+
+function adminPage(){
+  const hp=new URLSearchParams(location.hash.slice(1));
+  if(hp.get('access_token')){keep({access_token:hp.get('access_token'),refresh_token:hp.get('refresh_token'),expires_in:+hp.get('expires_in')||3600});history.replaceState(null,'','/admin');if(hp.get('type')==='recovery')return newPasswordForm()}
+  if(hp.get('error_description')){history.replaceState(null,'','/admin');toast(hp.get('error_description'))}
+  token().then(t=>t?loadQueue():signInForm());
+}
+function signInForm(msg){
+  showPage(`<div class="pg">${pgTop('<b>Admin</b> · sign in','/admin')}<div class="desk" style="display:block"><form class="clip adm-form" id="adminIn" style="max-width:420px;margin:30px auto">
+   <h2>Review desk</h2><p class="lede">${esc(msg||'Sign in with your GAAM login to review posts and add events.')}</p>
+   <label class="f"><span>Email</span><input type="email" name="email" required autocomplete="username"></label>
+   <label class="f"><span>Password</span><input type="password" name="password" required autocomplete="current-password"></label>
+   <button class="go" type="submit">Sign in →</button><p class="fine"><a href="#" id="forgot" style="color:inherit">Forgot your password?</a></p></form></div></div>`,()=>{
+    const fm=$('#adminIn');fm.email.focus();
+    fm.onsubmit=async e=>{e.preventDefault();try{keep(await authCall('token?grant_type=password',{email:fm.email.value.trim(),password:fm.password.value}));loadQueue()}catch(err){toast(err.message)}};
+    $('#forgot').onclick=async e=>{e.preventDefault();const em=fm.email.value.trim();if(!em){fm.email.focus();toast('Type your email first');return}
+      try{await authCall('recover?redirect_to='+encodeURIComponent(location.origin+'/admin'),{email:em});toast('Check your email for a reset link')}catch(err){toast(err.message)}};
+  });
+}
+function newPasswordForm(){
+  showPage(`<div class="pg">${pgTop('<b>Admin</b> · new password','/admin')}<div class="desk" style="display:block"><form class="clip adm-form" id="adminPw" style="max-width:420px;margin:30px auto"><h2>Choose a new password</h2>
+   <label class="f"><span>New password</span><input type="password" name="pw" required minlength="8" autocomplete="new-password"></label><button class="go" type="submit">Save →</button></form></div></div>`,()=>{
+    const fm=$('#adminPw');fm.pw.focus();fm.onsubmit=async e=>{e.preventDefault();try{await authCall('user',{password:fm.pw.value},await token());toast('Password saved');loadQueue()}catch(err){toast(err.message)}};
+  });
+}
+async function loadQueue(){
+  try{const {queue}=await api('/api/admin/queue');
+    rvQueue=queue.map(e=>{const s=new Date(e.start),en=e.end?new Date(e.end):new Date(s.getTime()+3*3600e3);const ev={...e,start:s,end:en,key:e.id,id:'rv-'+e.id};byId.set(ev.id,ev);return ev});
+    rvDone={ok:0,no:0};reviewPage();
+  }catch(err){if(err.status===401||err.status===403){sess.set(null);signInForm(err.message)}else toast(err.message)}
+}
+function reviewPage(){
+  showPage(`<div class="pg">${pgTop('<b>Review queue</b> · admin','/admin')}<div class="adm-bar"><button class="btn" id="addLink">+ Add from a link</button><a class="btn" href="/email">Weekly email preview</a><button class="btn" id="signOut">Sign out</button></div><div class="desk"><div class="pile" id="pile"></div><div class="rv-stage" id="stage"></div><div id="rvc"></div></div><div id="addBox"></div></div>`,()=>{
+    drawReview(true);$('#signOut').onclick=()=>{sess.set(null);signInForm('Signed out.')};$('#addLink').onclick=addFromLink;
+  });
+}
+function drawReview(first){
+  const pile=$('#pile'),stage=$('#stage'),card=$('#rvc');if(!stage)return;
+  pile.innerHTML=rvQueue.slice(1,5).map((e,i)=>`<div class="pc" style="--r:${(i%2?2:-3)+i}deg;--y:${i*22}px;z-index:${10-i}"><small>${esc(e.source||'Submitted')}</small><b>${esc(e.title)}</b>${F.dow(e.start)} ${F.mon(e.start)} ${F.day(e.start)}</div>`).join('')+`<div class="pile-n">${rvQueue.length} in the pile</div>`;
+  const e=rvQueue[0];
+  if(!e){stage.innerHTML=`<div class="rv-done">Pile's empty.<br><small style="font-size:18px">${rvDone.ok} approved · ${rvDone.no} rejected</small></div>`;card.innerHTML='';return}
+  stage.innerHTML='';const n=posterNode(e,0,true);n.classList.add('enter');stage.append(n);
+  const checks=e.checks||[];
+  card.innerHTML=`<div class="rv-card"><div class="src">${esc(e.source||'')}${e.source_url?` · <a href="${esc(e.source_url)}" target="_blank" rel="noopener">source</a>`:''}${e.ticket?` · <a href="${esc(e.ticket)}" target="_blank" rel="noopener">tickets</a>`:''}</div><h3>${esc(e.title)}</h3><dl><dt>When</dt><dd>${fmtLong(e)}</dd><dt>Where</dt><dd>${esc(e.venue)}${e.area?', '+esc(e.area):''}, ${esc(e.city)}</dd><dt>Price</dt><dd>${esc(e.price)}</dd><dt>About</dt><dd>${esc(e.description||e.sub||'—')}</dd>${e.repeat?`<dt>Repeats</dt><dd>${esc(e.repeat)} (add the next dates by hand)</dd>`:''}${e.note?`<dt>Note</dt><dd>${esc(e.note)}</dd>`:''}</dl><ul class="checks">${checks.map(([c,t])=>`<li class="${c}">${esc(t)}</li>`).join('')}</ul>
+   <div class="rv-act"><button class="btn ok" onclick="reviewAct('ok')">Approve<span class="kbd">A</span></button><button class="btn no" onclick="reviewAct('no')">Reject<span class="kbd">R</span></button><button class="btn sk" onclick="reviewAct('skip')">Skip for now<span class="kbd">S</span></button></div><p class="fine">Approving puts it on the wall, the sitemap and the weekly email (live within about 5 minutes).${e.wantsEmail?' The submitter asked to be emailed when it goes up.':''}</p></div>`;
+}
+let rvBusy=false;
+async function reviewAct(kind){
+  const stage=$('#stage');if(rvBusy||!stage||!rvQueue.length)return;rvBusy=true;const e=rvQueue[0],pw=$('.pw',stage);
+  if(kind==='skip'){rvQueue.push(rvQueue.shift());rvBusy=false;drawReview();return}
+  try{const r=await api('/api/admin/act',{method:'POST',body:JSON.stringify({id:e.key,action:kind==='ok'?'approve':'reject'})});if(r.emailed)toast('Approved and the submitter was emailed')}
+  catch(err){rvBusy=false;toast(err.message);if(err.status===401||err.status===403)signInForm(err.message);return}
+  stage.append(el('div','big-stamp '+(kind==='ok'?'ok':'no'),kind==='ok'?'APPROVED':'REJECTED'));
+  setTimeout(()=>{pw&&pw.classList.add(kind==='ok'?'fly':'crumple');const b=$('.big-stamp',stage);if(b){b.style.transition='opacity .3s';b.style.opacity=0}},420);
+  setTimeout(()=>{rvQueue.shift();rvDone[kind]++;rvBusy=false;drawReview()},RM()?50:1000);
+}
+function addFromLink(){
+  const box=$('#addBox');
+  box.innerHTML=`<form class="clip adm-form" id="imp"><h2>Add an event</h2><p class="lede">Paste an event page (Eventbrite, a venue's site, a ticket page) and I'll fill in what it says. Check it, then save.</p>
+   <div class="row2"><label class="f" style="flex:3"><span>Event link</span><input type="url" name="url" placeholder="https://"></label><button class="btn" type="button" id="impGo" style="align-self:end">Read it</button></div>
+   <label class="f"><span>Title *</span><input name="title" required maxlength="120"></label>
+   <label class="f"><span>About</span><textarea name="description" rows="3"></textarea></label>
+   <div class="row2"><label class="f"><span>Starts *</span><input type="datetime-local" name="start" required></label><label class="f"><span>Ends</span><input type="datetime-local" name="end"></label></div>
+   <div class="row2"><label class="f"><span>Venue</span><input name="venue"></label><label class="f"><span>City</span><select name="city"><option>Jacksonville</option><option>Jacksonville Beach</option><option>St. Augustine</option><option>Gainesville</option></select></label></div>
+   <label class="f"><span>Address (new venues)</span><input name="address"></label>
+   <div class="row2"><label class="f"><span>Lane</span><select name="cat"><option value="gaming">Gaming</option><option value="tabletop">Tabletop</option><option value="video">Video games</option><option value="art">Art</option><option value="music">Music</option></select></label><label class="f"><span>Price from</span><input name="price_min" inputmode="decimal"></label></div>
+   <label class="chk"><input type="checkbox" name="is_free"> Free</label>
+   <label class="f"><span>Image link</span><input type="url" name="image"></label><label class="f"><span>Ticket link</span><input type="url" name="ticket"></label><input type="hidden" name="source_url">
+   <div class="rv-act"><button class="btn ok" type="submit">Save and put on the wall</button><button class="btn sk" type="button" id="impPend">Save to the pile</button></div><p class="fine" id="impNote"></p></form>`;
+  const fm=$('#imp');box.scrollIntoView({behavior:'smooth'});fm.url.focus();
+  const local=iso=>{if(!iso)return'';const d=new Date(iso);if(isNaN(d))return'';return isoLocal(d).slice(0,16)};
+  $('#impGo').onclick=async()=>{if(!fm.url.value)return;$('#impNote').textContent='Reading…';try{const r=await api('/api/admin/import',{method:'POST',body:JSON.stringify({url:fm.url.value})});
+    for(const k of['title','description','venue','address','image','ticket','source_url'])if(r[k])fm[k].value=r[k];fm.start.value=local(r.start);fm.end.value=local(r.end);if(r.price_min!=null)fm.price_min.value=r.price_min;fm.is_free.checked=!!r.is_free;
+    if(r.city){const o=[...fm.city.options].find(o=>o.value.toLowerCase()===String(r.city).toLowerCase());if(o)fm.city.value=o.value}
+    $('#impNote').textContent='Found: '+r.found+'. Check everything before saving.'}catch(err){$('#impNote').textContent=err.message}};
+  const save=async status=>{if(!fm.title.value||!fm.start.value){toast('Title and start are required');return}
+    const b={title:fm.title.value,description:fm.description.value,start:new Date(fm.start.value).toISOString(),end:fm.end.value?new Date(fm.end.value).toISOString():null,venue:fm.venue.value,city:fm.city.value,address:fm.address.value,cat:fm.cat.value,price_min:fm.price_min.value?+fm.price_min.value:null,price_max:fm.price_min.value?+fm.price_min.value:null,is_free:fm.is_free.checked,image:fm.image.value,ticket:fm.ticket.value,source_url:fm.source_url.value||fm.url.value,status};
+    try{const r=await api('/api/admin/save',{method:'POST',body:JSON.stringify(b)});toast(status==='pending'?'Added to the pile':'Saved: live within about 5 minutes');box.innerHTML='';if(status==='pending')loadQueue();else $('#impNote')}catch(err){toast(err.message)}};
+  fm.onsubmit=e=>{e.preventDefault();save('approved')};$('#impPend').onclick=()=>save('pending');
+}
+
+/* ═════════ weekly email sign-up (+ preview) ═════════ */
+function emailPage(){
+  const wk=allLoaded().filter(e=>!e.pending&&e.start>=TODAY&&e.start-TODAY<7*864e5);
+  showPage(`<div class="pg">${pgTop('<b>The weekly email</b>','/email')}
+   <div class="desk" style="display:block"><form class="clip adm-form" id="sub" style="max-width:520px;margin:24px auto">
+    <h2>Get the wall in your inbox</h2><p class="lede">Every Thursday morning: the week's gaming, art and music events around Jax, St. Aug and Gainesville. ${wk.length?`This week there are ${wk.length} on the wall.`:''}</p>
+    <label class="f"><span>Email *</span><input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>
+    <fieldset><legend>Where</legend><div class="chips mchips" data-k="cities"><button type="button" data-v="jax">Jax</button><button type="button" data-v="staug">St. Aug</button><button type="button" data-v="gnv">Gainesville</button></div></fieldset>
+    <fieldset><legend>What</legend><div class="chips mchips" data-k="cats"><button type="button" data-v="gaming">Gaming</button><button type="button" data-v="art">Art</button><button type="button" data-v="music">Music</button></div></fieldset>
+    <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <button class="go" type="submit">Sign me up →</button><p class="fine">Pick nothing to get everything. We'll email a confirm link first; every email has a one-click unsubscribe.</p></form></div></div>`,()=>{
+    const fm=$('#sub');
+    $$('.mchips button',fm).forEach(b=>b.onclick=()=>b.classList.toggle('on'));
+    fm.onsubmit=async e=>{e.preventDefault();if(!fm.email.checkValidity()){fm.email.focus();toast('Check your email address');return}
+      const pick=k=>$$(`.mchips[data-k="${k}"] button.on`,fm).map(b=>b.dataset.v);const btn=$('.go',fm);btn.disabled=true;
+      try{const r=await fetch('/api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:fm.email.value,cities:pick('cities'),cats:pick('cats'),website:fm.website.value})});const j=await r.json().catch(()=>({}));
+        if(!r.ok)throw new Error(j.error||'Something went wrong');
+        fm.outerHTML=`<div class="clip done" style="max-width:520px;margin:24px auto"><h2>${j.already?"You're already in!":'Check your inbox'}</h2><p>${j.already?'That email already gets the weekly wall.':`We sent a confirm link to <b>${esc(fm.email.value)}</b>. Tap it and you're in.`}</p></div>`}
+      catch(err){toast(err.message);btn.disabled=false}};
+  });
+}
 
 /* boot */
 syncControls();layout();render();route();

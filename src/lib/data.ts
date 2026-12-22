@@ -6,7 +6,9 @@ const ANON = process.env.SUPABASE_ANON_KEY ?? "";
 export const SITE_URL = process.env.SITE_URL ?? "https://dev.ilovegaam.com";
 export const IS_DEV_SITE = process.env.SITE_ENV !== "production";
 
-type Row = Record<string, any>;
+export type Row = Record<string, any>;
+export const SUPABASE = SUPABASE_URL;
+export const ANON_KEY = ANON;
 
 async function q(path: string): Promise<Row[]> {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
@@ -61,12 +63,19 @@ export type WallData = Awaited<ReturnType<typeof getWallData>>;
 export async function getWallData() {
   const since = new Date(Date.now() - 90 * 864e5).toISOString();
   const [events, cats, venues, orgs, series] = await Promise.all([
-    q(`events?select=slug,title,description,start_time,end_time,venue_id,organizer_id,series_id,category_id,image_url,ticket_url,source_url,price_min,price_max,is_free,pricing_at_site,featured,featured_order,poster_style,poster_colors,event_categories(categories(slug))&start_time=gte.${since}&order=start_time`),
+    q(`events?select=${EVENT_COLS}&start_time=gte.${since}&order=start_time`),
     q(`categories?select=id,slug,name`),
     q(`venues?select=id,slug,name,area,address_line_1,city,state,latitude,longitude,map_url`),
     q(`organizers?select=id,slug,name,website_url,logo_url`),
     q(`series?select=id,slug,title,cadence,notes,venue_id,organizer_id,image_url`),
   ]);
+  return shapeAll(events, cats, venues, orgs, series);
+}
+
+export const EVENT_COLS = "id,slug,title,description,start_time,end_time,venue_id,organizer_id,series_id,category_id,image_url,ticket_url,source_url,source,status,price_min,price_max,is_free,pricing_at_site,featured,featured_order,poster_style,poster_colors,created_at,event_categories(categories(slug))";
+
+// Shapes database rows into what the wall script draws (also used for the admin review queue).
+export function shapeAll(events: Row[], cats: Row[], venues: Row[], orgs: Row[], series: Row[]) {
   const catById = new Map(cats.map((c) => [c.id, c.slug]));
   const venueById = new Map(venues.map((v) => [v.id, v]));
   const orgById = new Map(orgs.map((o) => [o.id, o]));
@@ -88,6 +97,7 @@ export async function getWallData() {
       tpl, c1, c2, img: e.image_url ?? undefined, featured: !!e.featured,
       ticket: e.ticket_url ?? undefined, source_url: e.source_url ?? undefined,
       series: seriesById.get(e.series_id)?.slug, organizer: orgById.get(e.organizer_id)?.slug,
+      id: e.id as string, status: e.status as string | undefined, source: e.source as string | undefined, created: e.created_at as string | undefined,
     };
   });
 
