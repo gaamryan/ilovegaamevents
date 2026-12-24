@@ -159,10 +159,9 @@ function posterNode(ev,copy=0,clean=false){
     S.clipPath=tornClip(rng(ev.id+copy+'t'+W),sides,W,peel?peelS:0,ar);
     if(W>0&&age>(W===1?.6:.2)){S.setProperty('--mask',MASKS[W][mi]);S.setProperty('--mp',`${mpx.toFixed(0)}% ${mpy.toFixed(0)}%`)}
     if(peel){const p=el('div','peel','<i></i>');p.style.width=(peelS*100)+'%';wrap.append(p)}
-    if(ev.featured&&copy===0)wrap.append(el('div','pick','STAFF<br>PICK'));
+    if(ev.featured)wrap.append(el('div','pick','STAFF<br>PICK'));
   }
-  if(copy>0){wrap.setAttribute('aria-hidden','true');a.tabIndex=-1}
-  else if(!clean&&!ev.pending){const pb=el('button','pin'+(saved.has(ev.id)?' on':''));pb.dataset.save=ev.id;pb.setAttribute('aria-label',(saved.has(ev.id)?'Unpin ':'Pin ')+ev.title);wrap.append(pb)}
+  if(!clean&&!ev.pending){const pb=el('button','pin'+(saved.has(ev.id)?' on':''));pb.dataset.save=ev.id;pb.setAttribute('aria-label',(saved.has(ev.id)?'Unpin ':'Pin ')+ev.title);wrap.append(pb)}
   if(ev.pending)wrap.append(el('div','stamp-pending'+(ev.justPosted?' in':''),'PENDING REVIEW'));
   wrap.prepend(a);
   return wrap;
@@ -175,19 +174,15 @@ const SCRAP_C=['#ece6d8','#ddd6c6','#e9dbb3','#d2dadc','#e8b9a8','#bcd3c8','#f0e
 const SCRAP_W=['LIVE','SAT','FREE','NIGHT','TOUR','SOLD OUT','JAX','ART','RAVE','FRI'];
 function jag(r,amt){const p=[],n=7;for(let i=0;i<=n;i++)p.push([i/n*100,r()*amt]);for(let i=1;i<=n;i++)p.push([100-r()*amt,i/n*100]);for(let i=n-1;i>=0;i--)p.push([i/n*100,100-r()*amt]);for(let i=n-1;i>0;i--)p.push([r()*amt,i/n*100]);return `polygon(${p.map(q=>q[0].toFixed(1)+'% '+q[1].toFixed(1)+'%').join(',')})`}
 
-function buildSeg(key,evs,first){
+function buildSeg(key,evs,first,posters){
   const r=rng('seg'+key),d=evs[0].start;
   const seg=el('section','seg w-'+WALLS[hash(key)%WALLS.length]);seg.dataset.day=key;
   seg.setAttribute('aria-label',d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}));
   const d0=new Date(d);d0.setHours(0,0,0,0);const diff=Math.round((d0-TODAY)/864e5);
   const rel=diff===0?'Tonight':diff===1?'Tomorrow':'';
   seg.append(el('h2','daylabel',`<span class="dw">${F.dow(d)}</span><span class="mo">${F.mon(d)}</span><span class="dn">${F.day(d)}</span>${rel?`<span class="rel">${rel}</span>`:''}`));
-  const sorted=[...evs].sort((a,b)=>(b.featured?1:0)-(a.featured?1:0)||a.start-b.start);
-  let n=0;
-  for(const ev of sorted){
-    const copies=ev.featured?(state.view==='walk'?state.rows*2:2):1;
-    for(let c=0;c<copies;c++){seg.append(posterNode(ev,c));n++}
-  }
+  for(const[ev,copy]of posters)seg.append(posterNode(ev,copy));
+  const n=posters.length;
   // wall dressing: old paper scraps + tags
   const scrapN=Math.min(7,2+Math.round(n*.9));
   for(let i=0;i<scrapN;i++){
@@ -206,10 +201,28 @@ function emptySeg(){
   s.innerHTML=`<h2 class="daylabel"><span class="mo">Nothing</span><span class="mo">pasted here</span><span class="rel">try another filter</span></h2>`;
   return s;
 }
+// Staff picks take every other spot from the second poster on (event, pick, event, pick…), soonest pick first,
+// until each has had one. A pick moved ahead of its date also keeps a poster on its own day.
+function placePicks(groups){
+  const queue=[...groups.values()].flat().filter(e=>e.featured),out=new Map();
+  for(const[k,list]of groups){
+    const row=[],here=new Set();
+    for(const ev of list){
+      if(ev.featured){if(!queue.includes(ev)&&!here.has(ev))row.push([ev,1]);continue}
+      row.push([ev,0]);
+      if(queue.length){const p=queue.shift();here.add(p);row.push([p,0])}
+    }
+    // no regular posters left today to alternate with: today's remaining picks go up here
+    for(const ev of list)if(queue.includes(ev)){queue.splice(queue.indexOf(ev),1);row.push([ev,0])}
+    out.set(k,row);
+  }
+  return out;
+}
 function appendCycle(c){
   const evs=cycleEvents(c).filter(match);
   const groups=new Map();for(const e of evs){const k=ymd(e.start);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(e)}
-  for(const[k,list]of groups){track.append(buildSeg(k,list,!track.querySelector('.seg')))}
+  const posters=placePicks(groups);
+  for(const[k,list]of groups)track.append(buildSeg(k,list,!track.querySelector('.seg'),posters.get(k)));
   state.count+=evs.length;return evs.length;
 }
 function extent(){return state.view==='walk'?[track.scrollWidth,street.clientWidth]:[track.scrollHeight,street.clientHeight]}
