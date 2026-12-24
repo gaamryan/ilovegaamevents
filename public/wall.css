@@ -649,6 +649,7 @@ body.night #hdr{background-color:#0b0d16}
 .m-card dd{margin:0}
 .btns{display:flex;flex-wrap:wrap;gap:8px}
 .btn{display:inline-flex;align-items:center;gap:6px;font:700 12px 'Space Mono';text-transform:uppercase;letter-spacing:.04em;text-decoration:none;color:#111;background:#fff;border:2px solid #111;border-radius:3px;padding:8px 11px;cursor:pointer;box-shadow:2px 2px 0 #111}
+.btn[hidden]{display:none}
 .btn.pri{background:#ffd400;font-size:14px;padding:11px 16px;flex-basis:100%;justify-content:center}
 .btn:hover{transform:translate(-1px,-1px);box-shadow:3px 3px 0 #111}
 .m-card .src{margin-top:16px;font:400 10px 'Space Mono';color:#7d725b}

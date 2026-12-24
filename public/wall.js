@@ -140,7 +140,7 @@ const PAPERS={fresh:0,worn:1,battered:2};
 let paperMode=DATA.paper||'random';
 function wearOf(ev){return PAPERS[ev.paper]??PAPERS[paperMode]??((hash(ev.id+'paper')>>>9)%2)}
 
-function posterNode(ev,copy=0,clean=false){
+function posterNode(ev,copy=0,clean=false,echo=false){
   const r=rng(ev.id+'#'+copy),tpl=ev.tpl,ar=ev.ar||AR[tpl];
   const wrap=el('article','pw'+(clean?' clean':''));wrap.style.setProperty('--ar',ar);
   const a=el('a','poster tpl-'+tpl,TPL[tpl](ev,ar,rng(ev.id+'tabs'))+'<span class="abs fx"></span>');
@@ -159,9 +159,10 @@ function posterNode(ev,copy=0,clean=false){
     S.clipPath=tornClip(rng(ev.id+copy+'t'+W),sides,W,peel?peelS:0,ar);
     if(W>0&&age>(W===1?.6:.2)){S.setProperty('--mask',MASKS[W][mi]);S.setProperty('--mp',`${mpx.toFixed(0)}% ${mpy.toFixed(0)}%`)}
     if(peel){const p=el('div','peel','<i></i>');p.style.width=(peelS*100)+'%';wrap.append(p)}
-    if(ev.featured)wrap.append(el('div','pick','STAFF<br>PICK'));
+    if(ev.featured&&!echo)wrap.append(el('div','pick','STAFF<br>PICK'));
   }
-  if(!clean&&!ev.pending){const pb=el('button','pin'+(saved.has(ev.id)?' on':''));pb.dataset.save=ev.id;pb.setAttribute('aria-label',(saved.has(ev.id)?'Unpin ':'Pin ')+ev.title);wrap.append(pb)}
+  if(echo){wrap.setAttribute('aria-hidden','true');a.tabIndex=-1}
+  else if(!clean&&!ev.pending){const pb=el('button','pin'+(saved.has(ev.id)?' on':''));pb.dataset.save=ev.id;pb.setAttribute('aria-label',(saved.has(ev.id)?'Unpin ':'Pin ')+ev.title);wrap.append(pb)}
   if(ev.pending)wrap.append(el('div','stamp-pending'+(ev.justPosted?' in':''),'PENDING REVIEW'));
   wrap.prepend(a);
   return wrap;
@@ -181,7 +182,7 @@ function buildSeg(key,evs,first,posters){
   const d0=new Date(d);d0.setHours(0,0,0,0);const diff=Math.round((d0-TODAY)/864e5);
   const rel=diff===0?'Tonight':diff===1?'Tomorrow':'';
   seg.append(el('h2','daylabel',`<span class="dw">${F.dow(d)}</span><span class="mo">${F.mon(d)}</span><span class="dn">${F.day(d)}</span>${rel?`<span class="rel">${rel}</span>`:''}`));
-  for(const[ev,copy]of posters)seg.append(posterNode(ev,copy));
+  for(const[ev,copy,echo]of posters)seg.append(posterNode(ev,copy,false,echo));
   const n=posters.length;
   // wall dressing: old paper scraps + tags
   const scrapN=Math.min(7,2+Math.round(n*.9));
@@ -201,19 +202,24 @@ function emptySeg(){
   s.innerHTML=`<h2 class="daylabel"><span class="mo">Nothing</span><span class="mo">pasted here</span><span class="rel">try another filter</span></h2>`;
   return s;
 }
-// Staff picks take every other spot from the second poster on (event, pick, event, pick…), soonest pick first,
-// until each has had one. A pick moved ahead of its date also keeps a poster on its own day.
+// Staff picks take every other spot from the second poster on (event, pick, event, pick…), until each has had one.
+// Picks an admin numbered go first, then the rest by date once they're within PICK_DAYS.
+// On its own day a pick gets two posters side by side.
+const PICK_DAYS=30;
+function pickQueue(evs){
+  return evs.filter(e=>e.featured&&(e.pickOrder||e.start-TODAY<=PICK_DAYS*864e5)).sort((a,b)=>(a.pickOrder||1e9)-(b.pickOrder||1e9)||a.start-b.start);
+}
 function placePicks(groups){
-  const queue=[...groups.values()].flat().filter(e=>e.featured),out=new Map();
+  const queue=pickQueue([...groups.values()].flat()),out=new Map();
   for(const[k,list]of groups){
-    const row=[],here=new Set();
+    const row=[],here=new Set(),pair=ev=>row.push([ev,1],[ev,2,true]);
     for(const ev of list){
-      if(ev.featured){if(!queue.includes(ev)&&!here.has(ev))row.push([ev,1]);continue}
+      if(ev.featured){if(!queue.includes(ev)&&!here.has(ev))pair(ev);continue}
       row.push([ev,0]);
-      if(queue.length){const p=queue.shift();here.add(p);row.push([p,0])}
+      if(queue.length){const p=queue.shift();here.add(p);list.includes(p)?pair(p):row.push([p,0])}
     }
     // no regular posters left today to alternate with: today's remaining picks go up here
-    for(const ev of list)if(queue.includes(ev)){queue.splice(queue.indexOf(ev),1);row.push([ev,0])}
+    for(const ev of list)if(queue.includes(ev)){queue.splice(queue.indexOf(ev),1);pair(ev)}
     out.set(k,row);
   }
   return out;
@@ -738,7 +744,7 @@ function adminPage(){
   if(hp.get('access_token')){keep({access_token:hp.get('access_token'),refresh_token:hp.get('refresh_token'),expires_in:+hp.get('expires_in')||3600});history.replaceState(null,'','/admin');if(hp.get('type')==='recovery')return newPasswordForm()}
   if(hp.get('error_description')){history.replaceState(null,'','/admin');toast(hp.get('error_description'))}
   const desk=new URLSearchParams(location.search).get('desk');
-  token().then(t=>t?(desk==='paper'?paperPage():loadQueue()):signInForm());
+  token().then(t=>t?(desk==='paper'?paperPage():desk==='picks'?picksPage():loadQueue()):signInForm());
 }
 function signInForm(msg){
   showPage(`<div class="pg">${pgTop('<b>Admin</b> · sign in','/admin')}<div class="desk" style="display:block"><form class="clip adm-form" id="adminIn" style="max-width:420px;margin:30px auto">
@@ -765,8 +771,8 @@ async function loadQueue(){
   }catch(err){if(err.status===401){sess.set(null);signInForm(err.message)}else if(err.status===403)signInForm("You're signed in, but this login can't open the review desk. Use an admin login.");else toast(err.message)}
 }
 function reviewPage(){
-  showPage(`<div class="pg">${pgTop('<b>Review queue</b> · admin','/admin')}<div class="adm-bar"><button class="btn" id="addLink">+ Add from a link</button><button class="btn" id="paperBtn">Paper styles</button><a class="btn" href="/email">Weekly email sign-up</a><button class="btn" id="signOut">Sign out</button></div><div class="desk"><div class="pile" id="pile"></div><div class="rv-stage" id="stage"></div><div id="rvc"></div></div><div id="addBox"></div></div>`,()=>{
-    drawReview(true);$('#paperBtn').onclick=paperPage;$('#signOut').onclick=async()=>{await signOut();signInForm('Signed out.')};$('#addLink').onclick=addFromLink;
+  showPage(`<div class="pg">${pgTop('<b>Review queue</b> · admin','/admin')}<div class="adm-bar"><button class="btn" id="addLink">+ Add from a link</button><button class="btn" id="picksBtn">Staff picks</button><button class="btn" id="paperBtn">Paper styles</button><a class="btn" href="/email">Weekly email sign-up</a><button class="btn" id="signOut">Sign out</button></div><div class="desk"><div class="pile" id="pile"></div><div class="rv-stage" id="stage"></div><div id="rvc"></div></div><div id="addBox"></div></div>`,()=>{
+    drawReview(true);$('#paperBtn').onclick=paperPage;$('#picksBtn').onclick=picksPage;$('#signOut').onclick=async()=>{await signOut();signInForm('Signed out.')};$('#addLink').onclick=addFromLink;
   });
 }
 function drawReview(first){
@@ -923,10 +929,41 @@ async function paperPage(){
   });
 }
 
+/* ═════════ admin: staff pick order ═════════ */
+async function picksPage(){
+  let cur;try{cur=await api('/api/admin/picks')}catch(err){if(err.status===401||err.status===403)signInForm(err.message);else toast(err.message);return}
+  history.replaceState(null,'','/admin?desk=picks');
+  const order=new Map(cur.picks.map(p=>[p.slug,p.order||undefined]));
+  for(const e of REAL.up){e.featured=order.has(e.slug);e.pickOrder=order.get(e.slug)}
+  const picks=()=>REAL.up.filter(e=>e.featured).sort((a,b)=>(a.pickOrder||1e9)-(b.pickOrder||1e9)||a.start-b.start);
+  showPage(`<div class="pg">${pgTop('<b>Staff picks</b> · admin','/admin')}<div class="adm-bar"><button class="btn" id="toQueue">← Review desk</button><button class="btn" id="pkReset">Put all back to automatic</button></div>
+   <h1 class="pp-h">Staff pick order</h1><p class="pp-sub">Automatic picks go up by date, soonest first, starting ${PICK_DAYS} days before the event. Give a pick a number to put it ahead of those, however far off it is.</p>
+   <p class="pp-sub" id="pkMsg" role="status">Updates show on the wall within about 5 minutes.</p><ul class="pp-list" id="pkList"></ul></div>`,()=>{
+    const say=m=>{$('#pkMsg').textContent=m;toast(m)};
+    const numbered=()=>picks().filter(e=>e.pickOrder);
+    const draw=()=>{
+      const up=pickQueue(REAL.up),list=picks();$('#pkReset').hidden=!numbered().length;
+      $('#pkList').innerHTML=list.map((e,i)=>{const max=numbered().length+(e.pickOrder?0:1),at=up.indexOf(e);
+        const spot=at<0?`Waiting: moves up ${PICK_DAYS} days before`:`Pick ${at+1} in line`;
+        return `<li><span class="pp-th" data-slug="${esc(e.slug)}" aria-hidden="true"></span><label for="pk${i}"><b>${esc(e.title)}</b><small>${fmtLong(e)}<br>${spot}</small></label><select id="pk${i}" data-slug="${esc(e.slug)}"><option value="">Automatic</option>${Array.from({length:max},(_,n)=>`<option value="${n+1}"${e.pickOrder===n+1?' selected':''}>Number ${n+1}</option>`).join('')}</select></li>`}).join('')||'<li>No upcoming staff picks.</li>';
+      for(const h of $$('#pkList .pp-th')){const ev=byId.get(h.dataset.slug),n=posterNode(ev,0,true);n.querySelector('a').tabIndex=-1;n.inert=true;n.style.width='52px';n.style.height=52/(ev.ar||AR[ev.tpl])+'px';h.append(n)}
+      for(const s of $$('#pkList select'))s.onchange=()=>{const ev=byId.get(s.dataset.slug),next=numbered().filter(e=>e!==ev);if(s.value)next.splice(+s.value-1,0,ev);save(next,s.dataset.slug,`Saved: ${ev.title}`)};
+    };
+    const save=async(next,focus,msg)=>{
+      for(const s of $$('#pkList select'))s.disabled=true;
+      try{await api('/api/admin/picks',{method:'POST',body:JSON.stringify({order:next.map(e=>e.slug)})});for(const e of REAL.up)e.pickOrder=next.includes(e)?next.indexOf(e)+1:undefined;render(true);say(msg)}catch(err){say(err.message)}
+      draw();($$('#pkList select').find(s=>s.dataset.slug===focus)||$('#toQueue')).focus();
+    };
+    $('#toQueue').onclick=()=>{history.replaceState(null,'','/admin');loadQueue()};
+    $('#pkReset').onclick=()=>save([],null,'Saved: every pick is automatic');
+    draw();
+  });
+}
+
 /* ═════════ the full menu (a native dialog: focus stays inside, Esc closes, focus returns to the button) ═════════ */
 const MENU=$('#menu'),menuBtn=$('#menuBtn');
 function drawAccount(s){
-  $('#mAcct').innerHTML=s?`<p>Signed in${s.email?` as <b>${esc(s.email)}</b>`:''}</p>${s.admin?'<a class="mn-act" href="/admin">Review desk</a><a class="mn-act" href="/admin?desk=paper">Paper styles</a>':''}<button type="button" class="mn-act" id="mOut">Sign out</button>`
+  $('#mAcct').innerHTML=s?`<p>Signed in${s.email?` as <b>${esc(s.email)}</b>`:''}</p>${s.admin?'<a class="mn-act" href="/admin">Review desk</a><a class="mn-act" href="/admin?desk=picks">Staff picks</a><a class="mn-act" href="/admin?desk=paper">Paper styles</a>':''}<button type="button" class="mn-act" id="mOut">Sign out</button>`
     :`<p>Keep your pins on every device.</p><a class="mn-act pri" href="/sign-in" data-nav="signin">Sign in</a>`;
 }
 function openMenu(){
